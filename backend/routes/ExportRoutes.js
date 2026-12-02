@@ -87,6 +87,7 @@ router.get("/export/mapping/:mapping_id", guard, async (req, res) => {
       SELECT TOP (1)
         rmm.mapping_id,
         p.code AS code,
+        p.doc_no AS doc_no,
         rm.mat AS mat,
         rm.mat_name AS mat_name,
         (SELECT TOP (1) m.mat_2x FROM Mat m WITH (NOLOCK) WHERE m.mapping_id = rmm.mapping_id ORDER BY m.mat_2x DESC) AS mat_2x,
