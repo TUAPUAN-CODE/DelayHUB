@@ -79,6 +79,8 @@ const TRANSLATIONS = {
     'filter.allPlants': 'ทั้งหมด',
     'form.reportDate': 'วันที่',
     'form.autoLocked': 'ล็อกอัตโนมัติตามกะปัจจุบัน',
+    'form.dateUnlocked': 'โหมดแก้ไขเปิดอยู่ — เลือกวันที่ใดก็ได้',
+    'form.backdateHint': 'เอกสารที่เลยเวลาตัดกะแล้วจะถูกย้ายไปแท็บ "เสร็จสิ้น" อัตโนมัติ — เปิดโหมดแก้ไขไว้เพื่อเพิ่ม/แก้แถวต่อได้',
     'form.shift': 'กะ',
     'form.plant': 'โรงผลิต',
     'form.packageType': 'บรรจุภัณฑ์',
@@ -227,6 +229,8 @@ const TRANSLATIONS = {
     'filter.allPlants': 'All',
     'form.reportDate': 'Date',
     'form.autoLocked': 'Auto-locked to current shift',
+    'form.dateUnlocked': 'Edit mode is on — any date can be picked',
+    'form.backdateHint': 'A document past its shift cut-off moves to the "Done" tab automatically — keep edit mode on to add / edit its rows',
     'form.shift': 'Shift',
     'form.plant': 'Plant',
     'form.packageType': 'Package Type',
@@ -637,7 +641,8 @@ const isReportFormValid = (form) => {
   return true;
 };
 
-const ReportFormModal = ({ open, onClose, onSaved, lines, initialData, editMode }) => {
+// dateUnlocked = the page's edit mode ("แก้ไขข้อมูล", opened with the password): a NEW document may then be made for any date; otherwise the date is locked to the current shift
+const ReportFormModal = ({ open, onClose, onSaved, lines, initialData, editMode, dateUnlocked = false }) => {
   const { t } = useLang();
   const [form, setForm]     = useState(EMPTY_REPORT);
   const [saving, setSaving] = useState(false);
@@ -698,8 +703,14 @@ const ReportFormModal = ({ open, onClose, onSaved, lines, initialData, editMode 
         <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
           <Box>
             <FL required>{t('form.reportDate')}</FL>
-            {editMode ? (
-              <input type="date" value={form.report_date} onChange={e => set('report_date', e.target.value)} style={{ ...dateStyle, width: '100%' }} />
+            {editMode || dateUnlocked ? (
+              <>
+                <input type="date" value={form.report_date} onChange={e => set('report_date', e.target.value)} style={{ ...dateStyle, width: '100%' }} />
+                {!editMode && <Box sx={{ fontSize: '10px', color: '#ed6c02', mt: 0.3 }}>{t('form.dateUnlocked')}</Box>}
+                {!editMode && isReportOverdueForAutoDone({ report_date: form.report_date, shift: form.shift }) && (
+                  <Box sx={{ fontSize: '10px', color: '#999', mt: 0.3 }}>{t('form.backdateHint')}</Box>
+                )}
+              </>
             ) : (
               <>
                 <input type="date" value={form.report_date} readOnly disabled
@@ -2688,7 +2699,7 @@ const TableMainPrep = () => {
 
         <ReportFormModal open={createOpen} onClose={() => setCreateOpen(false)}
           onSaved={() => { fetchActive(); setCreateOpen(false); }}
-          lines={lines} editMode={false} />
+          lines={lines} editMode={false} dateUnlocked={editMode} />
 
         <ReportFormModal open={!!editReport} onClose={() => setEditReport(null)}
           onSaved={() => { handleReportEdited(); setEditReport(null); }}
