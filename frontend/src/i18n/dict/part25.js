@@ -90,6 +90,10 @@ export default {
   "ยกเลิก": ["Cancel"],
   "ต้องกรอก WONo และ Basket (จาก) อย่างน้อย 1 ชุด (หัวหน้าเปิดการบังคับไว้)": ["Please enter at least 1 set of WONo and Basket (from) — required by the supervisor"],
 
+  // UsePKG (/packaging/UsePKG): create a document for any date while the edit mode is on
+  "โหมดแก้ไขเปิดอยู่ — เลือกวันที่ใดก็ได้": ["Edit mode is on — any date can be picked"],
+  "เอกสารที่เลยเวลาตัดกะแล้วจะถูกย้ายไปแท็บ \"เสร็จสิ้น\" อัตโนมัติ — เปิดโหมดแก้ไขไว้เพื่อเพิ่ม/แก้แถวต่อได้": ["A document past its shift cut-off moves to the \"Done\" tab automatically — keep edit mode on to add / edit its rows"],
+
   // messages from the API
   "เลือกช่วงวันที่ได้ไม่เกิน {x} วัน": ["You can pick at most {x} days"],
   "กรุณาระบุรหัสส่วนผสม": ["Please give the ingredient code"],
