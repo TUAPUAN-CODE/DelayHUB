@@ -2,6 +2,7 @@
 //   GET /api/export/f3pfpf67?days=3                 แถวที่บรรจุเสร็จใน 3 วันล่าสุด (นับวันที่บรรจุเสร็จ รวมวันนี้)
 //   GET /api/export/f3pfpf67?date_from=&date_to=    ช่วงวันที่ (yyyy-mm-dd, ไม่เกิน 62 วัน)
 //   GET /api/export/f3pfpf67/template.xlsx           ไฟล์ต้นฉบับแบบฟอร์ม Excel F3PFPV04 (ให้ DocHUB ออก Excel แบบเดียวกับ DelayHUB)
+//   GET /api/export/lines                            ทะเบียนไลน์ทั้งหมด (line_id · line_name · line_type_id · line_type_name · plant_id · plant) — DocHUB RFT Report ใช้จัดชื่อไลน์ / ประเภทบรรจุภัณฑ์ / โรง
 //   GET /api/export/mapping/:mapping_id              ข้อมูลของรายการ (mapping) หนึ่งรายการ ตาม mapping_id ใน QR สลีป: code / doc_no / rmit_date / mat / mat_2x / batch / batch_2x
 //                                                    (DocHUB ใบตรวจ Metal Detector F3QCPF06 สแกน QR แล้วเติมช่อง Code · วัตถุดิบ · วัตถุดิบ 2X · Batch · Batch 2X;
 //                                                     DocHUB Bone F3QCPF51 ใช้ doc_no ใส่ช่อง Code และเวลาของ rmit_date ใส่ช่องรอบอบ) — อ่านอย่างเดียว
@@ -74,6 +75,23 @@ router.get("/export/f3pfpf67", guard, async (req, res) => {
     res.type("application/json").send(json);
   } catch (err) {
     console.error("❌ [Route /export/f3pfpf67] Error:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get("/export/lines", guard, async (req, res) => {
+  try {
+    const pool = await connectToDatabase();
+    if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
+    const r = await pool.request().query(`
+      SELECT l.line_id, l.line_name, l.line_type_id, lt.line_type_name, l.plant_id, p.plant_name AS plant
+      FROM Line l WITH (NOLOCK)
+      LEFT JOIN LineType lt WITH (NOLOCK) ON lt.line_type_id = l.line_type_id
+      LEFT JOIN Plant p WITH (NOLOCK) ON p.plant_id = l.plant_id
+      ORDER BY l.line_id`);
+    res.json({ success: true, generated_at: new Date().toISOString(), count: r.recordset.length, rows: r.recordset });
+  } catch (err) {
+    console.error("❌ [Route /export/lines] Error:", err);
     res.status(500).json({ success: false, error: err.message });
   }
 });

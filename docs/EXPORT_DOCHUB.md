@@ -16,6 +16,7 @@ DocHUB ดึงแถวที่ **บรรจุเสร็จ** ของ 
 | `GET /api/export/f3pfpf67?days=3` | แถวที่บรรจุเสร็จใน 3 วันล่าสุด (1–62) — query เดียวกับตาราง Done (`buildMappingQuery("done")`) |
 | `GET /api/export/f3pfpf67?date_from=2026-11-01&date_to=2026-11-30` | ช่วงวันที่ (ไม่เกิน 62 วัน) |
 | `GET /api/export/f3pfpf67/template.xlsx` | ไฟล์ต้นฉบับ Excel F3PFPV04 (DocHUB เก็บสำเนาไว้ออก Excel แบบเดียวกัน) |
+| `GET /api/export/lines` | ทะเบียนไลน์ทั้งหมด `{ rows: [{ line_id, line_name, line_type_id, line_type_name, plant_id, plant }] }` (DocHUB RFT Report ใช้จัดชื่อไลน์ → ประเภทบรรจุภัณฑ์ / โรง) |
 
 - ต้องส่ง header `x-export-key: <EXPORT_API_KEY>` · ไม่ตั้งกุญแจ = API ปิด (503) · กุญแจผิด = 403
 - อยู่ใน `PUBLIC_ROUTES` (`lib/authMiddleware.js`) เพราะไม่ใช้ token ของผู้ใช้ — กุญแจตรวจใน `routes/ExportRoutes.js`
