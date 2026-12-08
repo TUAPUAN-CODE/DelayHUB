@@ -14,6 +14,7 @@ const logger = require("../lib/logger");
 const { lineageOf } = require("../lib/mappingLineage");
 const { createRedis } = require("../lib/redisClient");
 const { readFeed, KINDS: ALERT_KINDS } = require("../lib/alertFeed");
+const { ensureColdQcTables, cleanReason, MAX_REASON } = require("../lib/coldQcCheck");
 
 const router = express.Router();
 
@@ -1200,6 +1201,98 @@ router.patch("/sheet/edit", sheetEditHandler());
 router.patch("/sheet/cold-edit", sheetEditHandler({ only: ["prod_id", "rmm_line_name", "weight_RM"], coldOnly: true, defaultReason: "แก้ไขในห้องเย็น" }));
 // Pack ("แก้ไขแผนการผลิต / น้ำหนัก" of the rows that wait for packing): only the weight, only before the row is packed
 router.patch("/sheet/pack-edit", sheetEditHandler({ only: ["weight_RM"], packOnly: true, defaultReason: "แก้ไขน้ำหนักที่บรรจุ" }));
+
+// "QC Check" of a material in a cold room (any Role that sees the row): pick a reason from the shared list, or add one with the + button
+//   GET  /sheet/qc-check/reasons                      -> { data: [{ reason_id, reason_name }] }
+//   POST /sheet/qc-check/reasons { reason_name }      -> { data: { reason_id, reason_name } }  (the same text again = the row that exists)
+//   GET  /sheet/qc-check?mapping_id=1                 -> { data: [{ qc_check_id, reason_name, username, created_at }] }  newest first
+//   POST /sheet/qc-check { mapping_id, reason_id }    -> only while the trolley of the material is in a cold room slot
+router.get("/sheet/qc-check/reasons", async (req, res) => {
+  try {
+    const pool = await connectToDatabase();
+    if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
+    await ensureColdQcTables(pool);
+    const r = await pool.request().query("SELECT reason_id, reason_name FROM ColdQcReason WITH (NOLOCK) ORDER BY reason_name");
+    res.json({ success: true, data: r.recordset });
+  } catch (err) {
+    console.error("[Route GET /sheet/qc-check/reasons] Error:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post("/sheet/qc-check/reasons", async (req, res) => {
+  try {
+    const name = cleanReason(req.body?.reason_name);
+    if (!name) return res.status(400).json({ success: false, error: "กรุณาพิมพ์สาเหตุ" });
+    if (name.length > MAX_REASON) return res.status(400).json({ success: false, error: `สาเหตุยาวได้ไม่เกิน ${MAX_REASON} ตัวอักษร` });
+    const pool = await connectToDatabase();
+    if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
+    await ensureColdQcTables(pool);
+    const r = await pool.request()
+      .input("name", sql.NVarChar(MAX_REASON), name)
+      .input("by", sql.NVarChar(100), req.user?.username ? String(req.user.username).slice(0, 100) : null)
+      .query(`
+        INSERT INTO ColdQcReason (reason_name, created_by)
+        SELECT @name, @by
+        WHERE NOT EXISTS (SELECT 1 FROM ColdQcReason WITH (UPDLOCK, HOLDLOCK) WHERE reason_name = @name);
+        SELECT reason_id, reason_name FROM ColdQcReason WHERE reason_name = @name;`);
+    res.status(201).json({ success: true, data: r.recordset[0] });
+  } catch (err) {
+    console.error("[Route POST /sheet/qc-check/reasons] Error:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get("/sheet/qc-check", async (req, res) => {
+  try {
+    const mappingId = parseInt(req.query.mapping_id, 10);
+    if (!Number.isInteger(mappingId) || mappingId <= 0) return res.status(400).json({ success: false, error: "ไม่พบรายการนี้" });
+    const pool = await connectToDatabase();
+    if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
+    await ensureColdQcTables(pool);
+    const r = await pool.request().input("id", sql.Int, mappingId).query(`
+      SELECT TOP (50) c.qc_check_id, q.reason_name, c.username, CONVERT(VARCHAR(19), c.created_at, 120) AS created_at
+      FROM ColdQcCheck c WITH (NOLOCK)
+      JOIN ColdQcReason q WITH (NOLOCK) ON q.reason_id = c.reason_id
+      WHERE c.mapping_id = @id
+      ORDER BY c.qc_check_id DESC`);
+    res.json({ success: true, data: r.recordset });
+  } catch (err) {
+    console.error("[Route GET /sheet/qc-check] Error:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post("/sheet/qc-check", async (req, res) => {
+  try {
+    const mappingId = parseInt(req.body?.mapping_id, 10);
+    const reasonId = parseInt(req.body?.reason_id, 10);
+    if (!Number.isInteger(mappingId) || mappingId <= 0) return res.status(400).json({ success: false, error: "ไม่พบรายการนี้" });
+    if (!Number.isInteger(reasonId) || reasonId <= 0) return res.status(400).json({ success: false, error: "กรุณาเลือกสาเหตุ" });
+    const pool = await connectToDatabase();
+    if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
+    await ensureColdQcTables(pool);
+    const user = req.user || {};
+    // one statement: the row is written only when the mapping is on a trolley that is in a slot and the reason exists
+    const r = await pool.request()
+      .input("id", sql.Int, mappingId).input("reason", sql.Int, reasonId)
+      .input("uid", sql.Int, Number.isInteger(user.user_id) ? user.user_id : null)
+      .input("un", sql.NVarChar(100), user.username ? String(user.username).slice(0, 100) : null)
+      .query(`
+        INSERT INTO ColdQcCheck (mapping_id, tro_id, reason_id, user_id, username)
+        SELECT rmm.mapping_id, rmm.tro_id, q.reason_id, @uid, @un
+        FROM TrolleyRMMapping rmm
+        JOIN ColdQcReason q ON q.reason_id = @reason
+        WHERE rmm.mapping_id = @id AND EXISTS (SELECT 1 FROM Slot s WITH (NOLOCK) WHERE s.tro_id = rmm.tro_id)`);
+    if (!r.rowsAffected[0]) {
+      return res.status(400).json({ success: false, error: "บันทึกไม่ได้: รายการนี้ไม่ได้อยู่ในห้องเย็นแล้ว กรุณารีเฟรชตาราง" });
+    }
+    res.status(201).json({ success: true, message: "บันทึก QC Check สำเร็จ" });
+  } catch (err) {
+    console.error("[Route POST /sheet/qc-check] Error:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
 
 // "F<rmfp_id>" of the mappings that belong to a Tuna scrap / CK bone item (printed on the slips) + what the slip needs for its deadline:
 //   GET /sheet/flow-ids?mapping_ids=1,2,3 -> { data: { "1": { no: "F248555", rmit_date, sc_pack_date, cold_to_pack } } }

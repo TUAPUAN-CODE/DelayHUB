@@ -1,0 +1,155 @@
+import { useEffect, useState } from "react";
+import axios from "axios";
+import {
+  Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, LinearProgress, MenuItem,
+  Table, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography,
+} from "@mui/material";
+import AddIcon from "@mui/icons-material/Add";
+
+const API_URL = import.meta.env.VITE_API_URL;
+const MAX_REASON = 200;
+const errText = (err, fallback) => err.response?.data?.error || err.message || fallback;
+
+/**
+ * "QC Check" of a material in a cold room: pick a reason from the dropdown and save it on this row.
+ * The list is shared by every account and starts empty; the + button beside the box adds a new reason (and picks it).
+ * Mounted once per opening (key): nothing picked is reset by the table reloading; a tap outside does not close it.
+ */
+const QcCheckDialog = ({ row, onClose, onSaved }) => {
+  const [reasons, setReasons] = useState([]);
+  const [reasonId, setReasonId] = useState("");
+  const [history, setHistory] = useState([]);
+  const [adding, setAdding] = useState(false);
+  const [newReason, setNewReason] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const [list, past] = await Promise.all([
+          axios.get(`${API_URL}/api/sheet/qc-check/reasons`),
+          axios.get(`${API_URL}/api/sheet/qc-check`, { params: { mapping_id: row.mapping_id } }),
+        ]);
+        if (!alive) return;
+        setReasons(list.data?.data || []);
+        setHistory(past.data?.data || []);
+      } catch (err) {
+        console.error("[QcCheckDialog] load:", err);
+        if (alive) setError(errText(err, "โหลดรายการสาเหตุไม่สำเร็จ"));
+      } finally {
+        if (alive) setLoading(false);
+      }
+    };
+    load();
+    return () => { alive = false; };
+  }, [row.mapping_id]);
+
+  const closeAdd = () => { setAdding(false); setNewReason(""); };
+
+  const addReason = async () => {
+    const name = newReason.trim();
+    if (!name || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await axios.post(`${API_URL}/api/sheet/qc-check/reasons`, { reason_name: name });
+      const made = res.data?.data;
+      if (!made) throw new Error(res.data?.error || "เพิ่มสาเหตุไม่สำเร็จ");
+      setReasons((list) => [...list.filter((x) => x.reason_id !== made.reason_id), made].sort((a, b) => a.reason_name.localeCompare(b.reason_name, "th")));
+      setReasonId(made.reason_id);
+      closeAdd();
+    } catch (err) {
+      console.error("[QcCheckDialog] add reason:", err);
+      setError(errText(err, "เพิ่มสาเหตุไม่สำเร็จ"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = async () => {
+    if (!reasonId) { setError("กรุณาเลือกสาเหตุ"); return; }
+    setBusy(true);
+    setError("");
+    try {
+      const res = await axios.post(`${API_URL}/api/sheet/qc-check`, { mapping_id: row.mapping_id, reason_id: reasonId });
+      if (!res.data?.success) throw new Error(res.data?.error || "บันทึก QC Check ไม่สำเร็จ");
+      onSaved("บันทึก QC Check สำเร็จ");
+    } catch (err) {
+      console.error("[QcCheckDialog] save:", err);
+      setError(errText(err, "บันทึก QC Check ไม่สำเร็จ"));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onClose={(e, reason) => { if (!busy && reason !== "backdropClick") onClose(); }} disableEscapeKeyDown fullWidth maxWidth="sm">
+      <DialogTitle sx={{ fontSize: 17, fontWeight: 700 }}>QC Check</DialogTitle>
+      <DialogContent dividers>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          {[row.tro_id && `รถเข็น ${row.tro_id}`, row.mat_name || row.mat, row.batch_after || row.batch, row.mapping_id && `รายการ ${row.mapping_id}`].filter(Boolean).join(" · ")}
+        </Typography>
+        {loading ? <LinearProgress /> : (
+          <>
+            <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>
+              <TextField
+                select size="small" label="สาเหตุ" value={reasonId} disabled={busy} sx={{ flex: 1, minWidth: 0 }}
+                onChange={(e) => { setReasonId(e.target.value); setError(""); }}
+              >
+                {!reasons.length && <MenuItem disabled value="">ยังไม่มีสาเหตุ กด + เพื่อเพิ่ม</MenuItem>}
+                {reasons.map((x) => <MenuItem key={x.reason_id} value={x.reason_id} sx={{ whiteSpace: "normal" }}>{x.reason_name}</MenuItem>)}
+              </TextField>
+              <Tooltip title="เพิ่มสาเหตุใหม่" arrow>
+                <span>
+                  <IconButton aria-label="เพิ่มสาเหตุใหม่" color="primary" disabled={busy || adding} onClick={() => setAdding(true)} sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2 }}>
+                    <AddIcon />
+                  </IconButton>
+                </span>
+              </Tooltip>
+            </Box>
+            {adding && (
+              <Box sx={{ display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap", mt: 1.5 }}>
+                <TextField
+                  autoFocus size="small" label="สาเหตุใหม่" value={newReason} disabled={busy} inputProps={{ maxLength: MAX_REASON }} sx={{ flex: 1, minWidth: 200 }}
+                  onChange={(e) => setNewReason(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addReason(); } }}
+                />
+                <Button variant="contained" size="small" onClick={addReason} disabled={busy || !newReason.trim()}>เพิ่มสาเหตุ</Button>
+                <Button size="small" onClick={closeAdd} disabled={busy}>ยกเลิก</Button>
+              </Box>
+            )}
+            {history.length > 0 && (
+              <Box sx={{ mt: 2 }}>
+                <Typography variant="body2" sx={{ fontWeight: 700, mb: 0.5 }}>สาเหตุที่บันทึกไว้</Typography>
+                <Box sx={{ border: "1px solid #E3E9F6", borderRadius: 1, overflow: "auto", maxHeight: 220 }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow><TableCell>วันเวลา</TableCell><TableCell>สาเหตุ</TableCell><TableCell>ผู้บันทึก</TableCell></TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {history.map((h) => (
+                        <TableRow key={h.qc_check_id}>
+                          <TableCell sx={{ whiteSpace: "nowrap" }}>{h.created_at}</TableCell>
+                          <TableCell>{h.reason_name}</TableCell>
+                          <TableCell>{h.username || "-"}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Box>
+              </Box>
+            )}
+          </>
+        )}
+        {error && <Alert severity="error" sx={{ mt: 1.5 }}>{error}</Alert>}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={busy}>ปิด</Button>
+        <Button variant="contained" onClick={save} disabled={busy || loading || !reasonId}>บันทึก</Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
+export default QcCheckDialog;
