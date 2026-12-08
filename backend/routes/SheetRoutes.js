@@ -1209,6 +1209,7 @@ router.patch("/sheet/pack-edit", sheetEditHandler({ only: ["weight_RM"], packOnl
 //                                                        password like editing in "ค้นหา mapping_id" (rule in lib/authMiddleware.js)
 //   GET  /sheet/qc-check?mapping_id=1                 -> { data: [{ qc_check_id, reason_name, username, created_at }] }  newest first
 //   POST /sheet/qc-check { mapping_id, reason_id }    -> only while the trolley of the material is in a cold room slot
+//   DELETE /sheet/qc-check/:id                        -> hides a QC Check that was saved by mistake (same password as above)
 router.get("/sheet/qc-check/reasons", async (req, res) => {
   try {
     const pool = await connectToDatabase();
@@ -1276,11 +1277,30 @@ router.get("/sheet/qc-check", async (req, res) => {
       SELECT TOP (50) c.qc_check_id, q.reason_name, c.username, CONVERT(VARCHAR(19), c.created_at, 120) AS created_at
       FROM ColdQcCheck c WITH (NOLOCK)
       JOIN ColdQcReason q WITH (NOLOCK) ON q.reason_id = c.reason_id
-      WHERE c.mapping_id = @id
+      WHERE c.mapping_id = @id AND c.deleted_at IS NULL
       ORDER BY c.qc_check_id DESC`);
     res.json({ success: true, data: r.recordset });
   } catch (err) {
     console.error("[Route GET /sheet/qc-check] Error:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.delete("/sheet/qc-check/:id", async (req, res) => {
+  try {
+    const checkId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(checkId) || checkId <= 0) return res.status(400).json({ success: false, error: "ไม่พบรายการนี้" });
+    const pool = await connectToDatabase();
+    if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
+    await ensureColdQcTables(pool);
+    const r = await pool.request()
+      .input("id", sql.Int, checkId)
+      .input("by", sql.NVarChar(100), req.user?.username ? String(req.user.username).slice(0, 100) : null)
+      .query("UPDATE ColdQcCheck SET deleted_at = GETDATE(), deleted_by = @by WHERE qc_check_id = @id AND deleted_at IS NULL");
+    if (!r.rowsAffected[0]) return res.status(404).json({ success: false, error: "ไม่พบรายการนี้ (อาจถูกลบไปแล้ว)" });
+    res.json({ success: true, message: "ลบรายการสำเร็จ" });
+  } catch (err) {
+    console.error("[Route DELETE /sheet/qc-check] Error:", err);
     res.status(500).json({ success: false, error: err.message });
   }
 });

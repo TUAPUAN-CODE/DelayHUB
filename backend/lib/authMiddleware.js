@@ -236,8 +236,8 @@ const RULES = [
   { m: "GET", p: /^\/api\/user\/permissions$/, check: selfOrAdmin((req) => req.query.user_id) },
   // แก้ไขข้อมูลในตาราง Sheet (กำลังดำเนินการ / เสร็จสิ้น): Supervisor / Master หรือผู้ที่ใส่รหัสผ่าน Setting แล้ว (ปุ่ม "แก้ไขข้อมูล" ที่ header)
   { m: "PATCH", p: /^\/api\/sheet\/edit$/, check: adminOrUnlock, final: true },
-  // ลบสาเหตุของปุ่ม "QC Check": รหัสเดียวกับการแก้ในหน้า "ค้นหา mapping_id" (หรือหัวหน้า)
-  { m: "DELETE", p: /^\/api\/sheet\/qc-check\/reasons\/\d+$/, check: adminOrUnlock, final: true },
+  // ลบสาเหตุ / รายการที่บันทึกของปุ่ม "QC Check": รหัสเดียวกับการแก้ในหน้า "ค้นหา mapping_id" (หรือหัวหน้า)
+  { m: "DELETE", p: /^\/api\/sheet\/qc-check\/(reasons\/)?\d+$/, check: adminOrUnlock, final: true },
   // แก้เวลาของขั้นตอน Flow (Tuna scrap / CK bone): เหมือนการแก้เวลาใน Sheet — หัวหน้า หรือผู้ที่ใส่รหัสผ่าน
   { m: "PATCH", p: /^\/api\/sheet\/flow-stage$/, check: adminOrUnlock, final: true },
   { m: "GET", p: /^\/api\/sheet\/edit-log$/, check: adminOrUnlock, final: true },

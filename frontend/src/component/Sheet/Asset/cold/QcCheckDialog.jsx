@@ -16,6 +16,7 @@ const errText = (err, fallback) => err.response?.data?.error || err.message || f
  * The list is shared by every account and starts empty; the + button beside the box adds a new reason (and picks it).
  * The bin button removes the picked reason from the list: the Setting password (the one of "ค้นหา mapping_id") is typed EVERY time — the permit it gives
  * is used for that one request and not kept, so a shared tablet stays locked. Saved QC Checks keep the name of a removed reason.
+ * The bin of a saved row removes a QC Check that was recorded by mistake (same password, every time).
  * Mounted once per opening (key): nothing picked is reset by the table reloading; a tap outside does not close it.
  */
 const QcCheckDialog = ({ row, onClose, onSaved }) => {
@@ -24,7 +25,7 @@ const QcCheckDialog = ({ row, onClose, onSaved }) => {
   const [history, setHistory] = useState([]);
   const [adding, setAdding] = useState(false);
   const [newReason, setNewReason] = useState("");
-  const [removing, setRemoving] = useState(null); // the reason that waits for the password
+  const [removing, setRemoving] = useState(null); // { kind: "reason" | "check", id, title } that waits for the password
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -54,27 +55,37 @@ const QcCheckDialog = ({ row, onClose, onSaved }) => {
 
   const closeAdd = () => { setAdding(false); setNewReason(""); };
   const closeRemove = () => { setRemoving(null); setPassword(""); setError(""); };
-  const askRemove = () => {
+  const askRemove = (target) => {
     closeAdd();
     setPassword("");
     setError("");
-    setRemoving(reasons.find((x) => x.reason_id === reasonId) || null);
+    setRemoving(target);
   };
+  const askRemoveReason = () => {
+    const picked = reasons.find((x) => x.reason_id === reasonId);
+    if (picked) askRemove({ kind: "reason", id: picked.reason_id, title: `ลบสาเหตุ "${picked.reason_name}" ออกจากรายการ?` });
+  };
+  const askRemoveCheck = (h) => askRemove({ kind: "check", id: h.qc_check_id, title: `ลบรายการ "${h.reason_name}" ที่บันทึกเมื่อ ${h.created_at}?` });
 
-  const removeReason = async () => {
+  const remove = async () => {
     if (!removing || busy) return;
     if (!password.trim()) { setError("กรุณาใส่รหัสผ่าน"); return; }
     setBusy(true);
     setError("");
     try {
       const unlocked = await axios.post(`${API_URL}/api/sheet/setting-unlock`, { password: password.trim(), user_id: parseInt(localStorage.getItem("user_id"), 10) });
-      await axios.delete(`${API_URL}/api/sheet/qc-check/reasons/${removing.reason_id}`, { headers: { "X-Setting-Unlock": unlocked.data.unlock } });
-      setReasons((list) => list.filter((x) => x.reason_id !== removing.reason_id));
-      setReasonId("");
+      const path = removing.kind === "reason" ? "qc-check/reasons" : "qc-check";
+      await axios.delete(`${API_URL}/api/sheet/${path}/${removing.id}`, { headers: { "X-Setting-Unlock": unlocked.data.unlock } });
+      if (removing.kind === "reason") {
+        setReasons((list) => list.filter((x) => x.reason_id !== removing.id));
+        setReasonId("");
+      } else {
+        setHistory((list) => list.filter((x) => x.qc_check_id !== removing.id));
+      }
       closeRemove();
     } catch (err) {
-      console.error("[QcCheckDialog] remove reason:", err.response?.status || err.message);
-      setError(errText(err, "ลบสาเหตุไม่สำเร็จ"));
+      console.error("[QcCheckDialog] remove:", err.response?.status || err.message);
+      setError(errText(err, "ลบไม่สำเร็จ"));
     } finally {
       setBusy(false);
     }
@@ -139,13 +150,15 @@ const QcCheckDialog = ({ row, onClose, onSaved }) => {
                   </IconButton>
                 </span>
               </Tooltip>
-              <Tooltip title="ลบสาเหตุที่เลือก" arrow>
-                <span>
-                  <IconButton aria-label="ลบสาเหตุที่เลือก" color="error" disabled={busy || !reasonId} onClick={askRemove} sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2 }}>
-                    <DeleteOutlineIcon />
-                  </IconButton>
-                </span>
-              </Tooltip>
+              {!!reasonId && (
+                <Tooltip title="ลบสาเหตุที่เลือก" arrow>
+                  <span>
+                    <IconButton aria-label="ลบสาเหตุที่เลือก" color="error" disabled={busy} onClick={askRemoveReason} sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2 }}>
+                      <DeleteOutlineIcon />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              )}
             </Box>
             {adding && (
               <Box sx={{ display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap", mt: 1.5 }}>
@@ -159,13 +172,13 @@ const QcCheckDialog = ({ row, onClose, onSaved }) => {
             )}
             {removing && (
               <Box sx={{ mt: 1.5, p: 1.5, border: "1px solid", borderColor: "error.light", borderRadius: 2 }}>
-                <Typography variant="body2" sx={{ fontWeight: 700, mb: 1.5, overflowWrap: "anywhere" }}>{`ลบสาเหตุ "${removing.reason_name}" ออกจากรายการ?`}</Typography>
+                <Typography variant="body2" sx={{ fontWeight: 700, mb: 1.5, overflowWrap: "anywhere" }}>{removing.title}</Typography>
                 <Box sx={{ display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap" }}>
                   <TextField
-                    autoFocus size="small" type="password" label="รหัสผ่าน" autoComplete="off" value={password} disabled={busy} sx={{ flex: 1, minWidth: 180 }}
-                    onChange={(e) => { setPassword(e.target.value); setError(""); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); removeReason(); } }}
+                    key={`${removing.kind}-${removing.id}`} autoFocus size="small" type="password" label="รหัสผ่าน" autoComplete="off" value={password} disabled={busy} sx={{ flex: 1, minWidth: 180 }}
+                    onChange={(e) => { setPassword(e.target.value); setError(""); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); remove(); } }}
                   />
-                  <Button variant="contained" color="error" size="small" onClick={removeReason} disabled={busy || !password.trim()}>ยืนยันการลบ</Button>
+                  <Button variant="contained" color="error" size="small" onClick={remove} disabled={busy || !password.trim()}>ยืนยันการลบ</Button>
                   <Button size="small" onClick={closeRemove} disabled={busy}>ยกเลิก</Button>
                 </Box>
               </Box>
@@ -176,7 +189,7 @@ const QcCheckDialog = ({ row, onClose, onSaved }) => {
                 <Box sx={{ border: "1px solid #E3E9F6", borderRadius: 1, overflow: "auto", maxHeight: 220 }}>
                   <Table size="small" stickyHeader>
                     <TableHead>
-                      <TableRow><TableCell>วันเวลา</TableCell><TableCell>สาเหตุ</TableCell><TableCell>ผู้บันทึก</TableCell></TableRow>
+                      <TableRow><TableCell>วันเวลา</TableCell><TableCell>สาเหตุ</TableCell><TableCell>ผู้บันทึก</TableCell><TableCell padding="checkbox" /></TableRow>
                     </TableHead>
                     <TableBody>
                       {history.map((h) => (
@@ -184,6 +197,15 @@ const QcCheckDialog = ({ row, onClose, onSaved }) => {
                           <TableCell sx={{ whiteSpace: "nowrap" }}>{h.created_at}</TableCell>
                           <TableCell>{h.reason_name}</TableCell>
                           <TableCell>{h.username || "-"}</TableCell>
+                          <TableCell padding="checkbox">
+                            <Tooltip title="ลบรายการที่บันทึกนี้" arrow>
+                              <span>
+                                <IconButton aria-label="ลบรายการที่บันทึกนี้" size="small" color="error" disabled={busy} onClick={() => askRemoveCheck(h)}>
+                                  <DeleteOutlineIcon fontSize="small" />
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
