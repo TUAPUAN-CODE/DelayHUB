@@ -1205,6 +1205,8 @@ router.patch("/sheet/pack-edit", sheetEditHandler({ only: ["weight_RM"], packOnl
 // "QC Check" of a material in a cold room (any Role that sees the row): pick a reason from the shared list, or add one with the + button
 //   GET  /sheet/qc-check/reasons                      -> { data: [{ reason_id, reason_name }] }
 //   POST /sheet/qc-check/reasons { reason_name }      -> { data: { reason_id, reason_name } }  (the same text again = the row that exists)
+//   DELETE /sheet/qc-check/reasons/:id                -> hides the reason from the list (the saved QC Checks keep its name); needs the Setting
+//                                                        password like editing in "ค้นหา mapping_id" (rule in lib/authMiddleware.js)
 //   GET  /sheet/qc-check?mapping_id=1                 -> { data: [{ qc_check_id, reason_name, username, created_at }] }  newest first
 //   POST /sheet/qc-check { mapping_id, reason_id }    -> only while the trolley of the material is in a cold room slot
 router.get("/sheet/qc-check/reasons", async (req, res) => {
@@ -1212,7 +1214,7 @@ router.get("/sheet/qc-check/reasons", async (req, res) => {
     const pool = await connectToDatabase();
     if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
     await ensureColdQcTables(pool);
-    const r = await pool.request().query("SELECT reason_id, reason_name FROM ColdQcReason WITH (NOLOCK) ORDER BY reason_name");
+    const r = await pool.request().query("SELECT reason_id, reason_name FROM ColdQcReason WITH (NOLOCK) WHERE deleted_at IS NULL ORDER BY reason_name");
     res.json({ success: true, data: r.recordset });
   } catch (err) {
     console.error("[Route GET /sheet/qc-check/reasons] Error:", err);
@@ -1232,6 +1234,7 @@ router.post("/sheet/qc-check/reasons", async (req, res) => {
       .input("name", sql.NVarChar(MAX_REASON), name)
       .input("by", sql.NVarChar(100), req.user?.username ? String(req.user.username).slice(0, 100) : null)
       .query(`
+        UPDATE ColdQcReason SET deleted_at = NULL, deleted_by = NULL WHERE reason_name = @name AND deleted_at IS NOT NULL;
         INSERT INTO ColdQcReason (reason_name, created_by)
         SELECT @name, @by
         WHERE NOT EXISTS (SELECT 1 FROM ColdQcReason WITH (UPDLOCK, HOLDLOCK) WHERE reason_name = @name);
@@ -1239,6 +1242,25 @@ router.post("/sheet/qc-check/reasons", async (req, res) => {
     res.status(201).json({ success: true, data: r.recordset[0] });
   } catch (err) {
     console.error("[Route POST /sheet/qc-check/reasons] Error:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.delete("/sheet/qc-check/reasons/:id", async (req, res) => {
+  try {
+    const reasonId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(reasonId) || reasonId <= 0) return res.status(400).json({ success: false, error: "กรุณาเลือกสาเหตุ" });
+    const pool = await connectToDatabase();
+    if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
+    await ensureColdQcTables(pool);
+    const r = await pool.request()
+      .input("id", sql.Int, reasonId)
+      .input("by", sql.NVarChar(100), req.user?.username ? String(req.user.username).slice(0, 100) : null)
+      .query("UPDATE ColdQcReason SET deleted_at = GETDATE(), deleted_by = @by WHERE reason_id = @id AND deleted_at IS NULL");
+    if (!r.rowsAffected[0]) return res.status(404).json({ success: false, error: "ไม่พบสาเหตุนี้ (อาจถูกลบไปแล้ว)" });
+    res.json({ success: true, message: "ลบสาเหตุสำเร็จ" });
+  } catch (err) {
+    console.error("[Route DELETE /sheet/qc-check/reasons] Error:", err);
     res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -1282,10 +1304,10 @@ router.post("/sheet/qc-check", async (req, res) => {
         INSERT INTO ColdQcCheck (mapping_id, tro_id, reason_id, user_id, username)
         SELECT rmm.mapping_id, rmm.tro_id, q.reason_id, @uid, @un
         FROM TrolleyRMMapping rmm
-        JOIN ColdQcReason q ON q.reason_id = @reason
+        JOIN ColdQcReason q ON q.reason_id = @reason AND q.deleted_at IS NULL
         WHERE rmm.mapping_id = @id AND EXISTS (SELECT 1 FROM Slot s WITH (NOLOCK) WHERE s.tro_id = rmm.tro_id)`);
     if (!r.rowsAffected[0]) {
-      return res.status(400).json({ success: false, error: "บันทึกไม่ได้: รายการนี้ไม่ได้อยู่ในห้องเย็นแล้ว กรุณารีเฟรชตาราง" });
+      return res.status(400).json({ success: false, error: "บันทึกไม่ได้: รายการนี้ไม่ได้อยู่ในห้องเย็นแล้ว หรือสาเหตุถูกลบไปแล้ว" });
     }
     res.status(201).json({ success: true, message: "บันทึก QC Check สำเร็จ" });
   } catch (err) {
