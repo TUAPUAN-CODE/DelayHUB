@@ -1,9 +1,9 @@
 // "QC Check" of a material in a cold room (Sheet): the reasons the users add themselves (ColdQcReason) and the reason recorded on a mapping (ColdQcCheck).
-// The tables are made here on first use (same scripts as migrations/auto/011 - 013): nothing has to be run on the database by hand.
+// The tables are made here on first use (same scripts as migrations/auto/011 - 014): nothing has to be run on the database by hand.
 const fs = require("fs");
 const path = require("path");
 
-const SCRIPTS = ["011_cold_qc_check.sql", "012_cold_qc_reason_delete.sql", "013_cold_qc_check_delete.sql"].map((f) => path.join(__dirname, "..", "migrations", "auto", f));
+const SCRIPTS = ["011_cold_qc_check.sql", "012_cold_qc_reason_delete.sql", "013_cold_qc_check_delete.sql", "014_cold_qc_check_room.sql"].map((f) => path.join(__dirname, "..", "migrations", "auto", f));
 // table / index / column that another worker made meanwhile
 const ALREADY_THERE = new Set([2714, 1913, 2705]);
 const MAX_REASON = 200;

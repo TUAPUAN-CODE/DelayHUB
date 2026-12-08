@@ -47,6 +47,7 @@ const PUBLIC_ROUTES = [
   ["GET", /^\/api-docs/],
   ["GET", /^\/api\/export\/mapping\/\d+$/], // DocHUB สแกน QR สลีป: ตรวจกุญแจ EXPORT_API_KEY เองใน routes/ExportRoutes.js
   ["GET", /^\/api\/export\/f3pfpf67(\/template\.xlsx)?$/], // DocHUB: ตรวจกุญแจ EXPORT_API_KEY เองใน routes/ExportRoutes.js
+  ["GET", /^\/api\/export\/cold-qc$/], // DocHUB แดชบอร์ด Delay Cold Storage: ตรวจกุญแจ EXPORT_API_KEY เองใน routes/ExportRoutes.js
 ];
 const isPublic = (req) => PUBLIC_ROUTES.some(([m, re]) => m === req.method && re.test(req.path));
 

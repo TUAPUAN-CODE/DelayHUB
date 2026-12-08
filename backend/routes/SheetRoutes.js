@@ -1321,11 +1321,12 @@ router.post("/sheet/qc-check", async (req, res) => {
       .input("uid", sql.Int, Number.isInteger(user.user_id) ? user.user_id : null)
       .input("un", sql.NVarChar(100), user.username ? String(user.username).slice(0, 100) : null)
       .query(`
-        INSERT INTO ColdQcCheck (mapping_id, tro_id, reason_id, user_id, username)
-        SELECT rmm.mapping_id, rmm.tro_id, q.reason_id, @uid, @un
+        INSERT INTO ColdQcCheck (mapping_id, tro_id, reason_id, user_id, username, cs_id)
+        SELECT rmm.mapping_id, rmm.tro_id, q.reason_id, @uid, @un, sl.cs_id
         FROM TrolleyRMMapping rmm
         JOIN ColdQcReason q ON q.reason_id = @reason AND q.deleted_at IS NULL
-        WHERE rmm.mapping_id = @id AND EXISTS (SELECT 1 FROM Slot s WITH (NOLOCK) WHERE s.tro_id = rmm.tro_id)`);
+        CROSS APPLY (SELECT TOP 1 s.cs_id FROM Slot s WITH (NOLOCK) WHERE s.tro_id = rmm.tro_id ORDER BY s.cs_id, s.slot_id) sl
+        WHERE rmm.mapping_id = @id`);
     if (!r.rowsAffected[0]) {
       return res.status(400).json({ success: false, error: "บันทึกไม่ได้: รายการนี้ไม่ได้อยู่ในห้องเย็นแล้ว หรือสาเหตุถูกลบไปแล้ว" });
     }
