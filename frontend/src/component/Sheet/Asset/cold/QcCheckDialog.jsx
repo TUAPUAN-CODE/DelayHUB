@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
 import {
-  Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, LinearProgress, MenuItem,
+  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, LinearProgress, MenuItem,
   Table, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import LockOpenIcon from "@mui/icons-material/LockOpen";
+import { hasUnlock } from "../UnlockDialog";
+import { getUnlockToken, setUnlockToken } from "../../../../services/authClient";
 
 const API_URL = import.meta.env.VITE_API_URL;
 const MAX_REASON = 200;
@@ -14,9 +17,9 @@ const errText = (err, fallback) => err.response?.data?.error || err.message || f
 /**
  * "QC Check" of a material in a cold room: pick a reason from the dropdown and save it on this row.
  * The list is shared by every account and starts empty; the + button beside the box adds a new reason (and picks it).
- * The bin button removes the picked reason from the list: the Setting password (the one of "ค้นหา mapping_id") is typed EVERY time — the permit it gives
- * is used for that one request and not kept, so a shared tablet stays locked. Saved QC Checks keep the name of a removed reason.
- * The bin of a saved row removes a QC Check that was recorded by mistake (same password, every time).
+ * The bin button removes the picked reason from the list (saved QC Checks keep its name); the bin of a saved row removes a QC Check recorded by mistake.
+ * Password: the same permit as editing in "ค้นหา mapping_id" — typed once, then this browser tab may delete (and edit there) until it expires,
+ * the tab is closed or the user logs out. Every delete still asks for a confirmation.
  * Mounted once per opening (key): nothing picked is reset by the table reloading; a tap outside does not close it.
  */
 const QcCheckDialog = ({ row, onClose, onSaved }) => {
@@ -27,6 +30,7 @@ const QcCheckDialog = ({ row, onClose, onSaved }) => {
   const [newReason, setNewReason] = useState("");
   const [removing, setRemoving] = useState(null); // { kind: "reason" | "check", id, title } that waits for the password
   const [password, setPassword] = useState("");
+  const [unlocked, setUnlocked] = useState(hasUnlock);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -59,6 +63,7 @@ const QcCheckDialog = ({ row, onClose, onSaved }) => {
     closeAdd();
     setPassword("");
     setError("");
+    setUnlocked(hasUnlock());
     setRemoving(target);
   };
   const askRemoveReason = () => {
@@ -69,13 +74,22 @@ const QcCheckDialog = ({ row, onClose, onSaved }) => {
 
   const remove = async () => {
     if (!removing || busy) return;
-    if (!password.trim()) { setError("กรุณาใส่รหัสผ่าน"); return; }
+    const permitted = hasUnlock(); // it may have expired while the question was open
+    if (!permitted) {
+      setUnlocked(false);
+      if (!password.trim()) { setError("กรุณาใส่รหัสผ่าน"); return; }
+    }
     setBusy(true);
     setError("");
     try {
-      const unlocked = await axios.post(`${API_URL}/api/sheet/setting-unlock`, { password: password.trim(), user_id: parseInt(localStorage.getItem("user_id"), 10) });
+      if (!permitted) {
+        const res = await axios.post(`${API_URL}/api/sheet/setting-unlock`, { password: password.trim(), user_id: parseInt(localStorage.getItem("user_id"), 10) });
+        setUnlockToken(res.data.unlock);
+        setUnlocked(true);
+        setPassword("");
+      }
       const path = removing.kind === "reason" ? "qc-check/reasons" : "qc-check";
-      await axios.delete(`${API_URL}/api/sheet/${path}/${removing.id}`, { headers: { "X-Setting-Unlock": unlocked.data.unlock } });
+      await axios.delete(`${API_URL}/api/sheet/${path}/${removing.id}`, { headers: { "X-Setting-Unlock": getUnlockToken() } });
       if (removing.kind === "reason") {
         setReasons((list) => list.filter((x) => x.reason_id !== removing.id));
         setReasonId("");
@@ -85,6 +99,8 @@ const QcCheckDialog = ({ row, onClose, onSaved }) => {
       closeRemove();
     } catch (err) {
       console.error("[QcCheckDialog] remove:", err.response?.status || err.message);
+      // the server refused the permit: forget it, the password is asked again
+      if (err.response?.data?.code === "SETTING_UNLOCK_REQUIRED") { setUnlockToken(null); setUnlocked(false); }
       setError(errText(err, "ลบไม่สำเร็จ"));
     } finally {
       setBusy(false);
@@ -130,6 +146,7 @@ const QcCheckDialog = ({ row, onClose, onSaved }) => {
     <Dialog open onClose={(e, reason) => { if (!busy && reason !== "backdropClick") onClose(); }} disableEscapeKeyDown fullWidth maxWidth="sm">
       <DialogTitle sx={{ fontSize: 17, fontWeight: 700 }}>QC Check</DialogTitle>
       <DialogContent dividers>
+        {unlocked && <Chip size="small" color="success" variant="outlined" icon={<LockOpenIcon />} label="ปลดล็อกแล้ว · ลบได้" sx={{ mb: 1 }} />}
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           {[row.tro_id && `รถเข็น ${row.tro_id}`, row.mat_name || row.mat, row.batch_after || row.batch, row.mapping_id && `รายการ ${row.mapping_id}`].filter(Boolean).join(" · ")}
         </Typography>
@@ -174,11 +191,13 @@ const QcCheckDialog = ({ row, onClose, onSaved }) => {
               <Box sx={{ mt: 1.5, p: 1.5, border: "1px solid", borderColor: "error.light", borderRadius: 2 }}>
                 <Typography variant="body2" sx={{ fontWeight: 700, mb: 1.5, overflowWrap: "anywhere" }}>{removing.title}</Typography>
                 <Box sx={{ display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap" }}>
-                  <TextField
-                    key={`${removing.kind}-${removing.id}`} autoFocus size="small" type="password" label="รหัสผ่าน" autoComplete="off" value={password} disabled={busy} sx={{ flex: 1, minWidth: 180 }}
-                    onChange={(e) => { setPassword(e.target.value); setError(""); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); remove(); } }}
-                  />
-                  <Button variant="contained" color="error" size="small" onClick={remove} disabled={busy || !password.trim()}>ยืนยันการลบ</Button>
+                  {!unlocked && (
+                    <TextField
+                      key={`${removing.kind}-${removing.id}`} autoFocus size="small" type="password" label="รหัสผ่าน" autoComplete="off" value={password} disabled={busy} sx={{ flex: 1, minWidth: 180 }}
+                      onChange={(e) => { setPassword(e.target.value); setError(""); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); remove(); } }}
+                    />
+                  )}
+                  <Button variant="contained" color="error" size="small" onClick={remove} disabled={busy || (!unlocked && !password.trim())}>ยืนยันการลบ</Button>
                   <Button size="small" onClick={closeRemove} disabled={busy}>ยกเลิก</Button>
                 </Box>
               </Box>
