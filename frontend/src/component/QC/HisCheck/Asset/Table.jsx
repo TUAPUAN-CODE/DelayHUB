@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
+import axios from 'axios';
 import { IconButton, Tooltip, Box } from '@mui/material';
 import PrintIcon from '@mui/icons-material/Print';
 import ModalPrint from './ModalPrint';
@@ -8,6 +9,7 @@ import DataGrid from '../../../Layout/DataGrid/DataGrid';
 import { DEFAULT_EXT } from '../../../Sheet/Asset/ColorSettings';
 import QcDetail from './QcDetail';
 
+const API_URL = import.meta.env.VITE_API_URL;
 const NO_TOOLS = { tools: () => [] };
 const GROUPS = [
   { key: 'info', label: 'ข้อมูลวัตถุดิบ', color: '#1552F0' },
@@ -19,6 +21,11 @@ const isWait = (r) => Number(r.rework_wait) === 1; // "รอกลับมา�
 const firstLine = (v) => String(v ?? '').split('\n').map((x) => x.trim()).filter(Boolean).join(', ');
 const batchOf = (r) => firstLine(r.batch_after) || firstLine(r.batch_before) || '';
 const wt = (r) => (r.weight_RM !== null && r.weight_RM !== undefined && r.weight_RM !== '' && !Number.isNaN(parseFloat(r.weight_RM)) ? parseFloat(r.weight_RM) : null);
+// "yyyy-MM-dd HH:mm" (server) -> "dd/MM/yyyy HH:mm" like the other time columns
+const showTime = (v) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(String(v || ''));
+  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}` : String(v || '');
+};
 const col = (key, label, group, width, extra = {}) => ({ key, label, group, kind: 'data', type: 'text', width, ...extra });
 
 /** every column the account can show (column settings of the table); the first nine are the ones of the old table */
@@ -65,19 +72,46 @@ const DETAIL_TABS = [{ key: 'qc', label: 'ผลตรวจ QC', render: (row) 
 const QcHisTable = ({ filteredData = [], loading = false }) => {
   const [printRow, setPrintRow] = useState(null);
   const [activeKey, setActiveKey] = useState(null);
+  // prints recorded on this page since the list was loaded: rowKey -> { print_count, last_printed_at }
+  const [printed, setPrinted] = useState({});
 
   const columns = useMemo(() => [
     ...COLUMNS_BASE,
-    { key: 't_print', label: 'พิมพ์', group: 'tool', kind: 'tool', width: 70, frozen: false, render: (r) => (
-      <Tooltip title="พิมพ์ข้อมูล">
-        <IconButton aria-label="print" size="small" onClick={(e) => { e.stopPropagation(); setPrintRow(r); }} sx={{ width: 30, height: 30, border: '1px solid #E3E8F2', backgroundColor: '#ffffff' }}>
-          <PrintIcon fontSize="small" color="action" />
-        </IconButton>
-      </Tooltip>
-    ) },
-  ], []);
+    { key: 't_print', label: 'พิมพ์', group: 'tool', kind: 'tool', width: 160, frozen: false, render: (r) => {
+      const p = printed[rowKeyOf(r)] || r;
+      const count = Number(p.print_count) || 0;
+      return (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Tooltip title="พิมพ์ข้อมูล">
+            <IconButton aria-label="print" size="small" onClick={(e) => { e.stopPropagation(); setPrintRow(r); }} sx={{ flexShrink: 0, width: 30, height: 30, border: '1px solid #E3E8F2', backgroundColor: '#ffffff' }}>
+              <PrintIcon fontSize="small" color="action" />
+            </IconButton>
+          </Tooltip>
+          {count > 0 ? (
+            <Box sx={{ lineHeight: 1.25, fontSize: 11.5, whiteSpace: 'nowrap' }}>
+              <Box component="span" sx={{ display: 'block', fontWeight: 600, color: '#1552F0' }}>{`พิมพ์ ${count} ครั้ง`}</Box>
+              <Box component="span" sx={{ display: 'block', color: '#6B7489' }}>{`ล่าสุด ${showTime(p.last_printed_at)}`}</Box>
+            </Box>
+          ) : (
+            <Box component="span" sx={{ fontSize: 11.5, color: '#9AA3B5', whiteSpace: 'nowrap' }}>ยังไม่พิมพ์</Box>
+          )}
+        </Box>
+      );
+    } },
+  ], [printed]);
   const onRowClick = useCallback((r) => setActiveKey((k) => (k === rowKeyOf(r) ? null : rowKeyOf(r))), []);
   const closePrint = () => setPrintRow(null);
+  // "พิมพ์" pressed in the slip: record it on the server, then show the new count / time in the row
+  const onPrinted = async () => {
+    const row = printRow;
+    if (!row) return;
+    try {
+      const res = await axios.post(`${API_URL}/api/qc/History/print-log`, { mapping_id: row.mapping_id, created_at: row.created_at ?? null });
+      if (res.data?.data) setPrinted((m) => ({ ...m, [rowKeyOf(row)]: res.data.data }));
+    } catch (err) {
+      console.error("บันทึกการพิมพ์ error:", err);
+    }
+  };
 
   return (
     <>
@@ -87,8 +121,8 @@ const QcHisTable = ({ filteredData = [], loading = false }) => {
         detailTabs={DETAIL_TABS} searchPlaceholder="ค้นหาในผลลัพธ์ ... (คลิกที่หัวคอลัมน์เพื่อเรียง / ค้นหา / กรอง · คลิกแถวเพื่อดูผล QC)"
       />
       {printRow && (isWait(printRow)
-        ? <PrepWaitSlip open onClose={closePrint} rowData={{ ...printRow, cooked_date: printRow.CookedDateTime || printRow.cooked_date, deliveryType: 'รอกลับมาเตรียม' }} />
-        : <ModalPrint open onClose={closePrint} rowData={printRow} />)}
+        ? <PrepWaitSlip open onClose={closePrint} onPrinted={onPrinted} rowData={{ ...printRow, cooked_date: printRow.CookedDateTime || printRow.cooked_date, deliveryType: 'รอกลับมาเตรียม' }} />
+        : <ModalPrint open onClose={closePrint} onPrinted={onPrinted} rowData={printRow} />)}
     </>
   );
 };
