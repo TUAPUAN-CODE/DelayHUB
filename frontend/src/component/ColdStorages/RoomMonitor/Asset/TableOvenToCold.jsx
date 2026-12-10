@@ -10,7 +10,7 @@ import { InputAdornment } from "@mui/material";
 import SearchIcon from "@mui/icons-material/Search";
 import FileDownloadIcon from "@mui/icons-material/FileDownload";
 import HourglassBottomIcon from '@mui/icons-material/HourglassBottom';
-import { FaRegCircle, FaEye, FaTrash, FaSortAmountDown, FaSortAmountUp, FaExchangeAlt, FaSignInAlt, FaSignOutAlt } from "react-icons/fa";
+import { FaRegCircle, FaEye, FaTrash, FaSortAmountDown, FaSortAmountUp, FaExchangeAlt, FaSignInAlt, FaSignOutAlt, FaDoorOpen } from "react-icons/fa";
 import QualityCheckModal from './QualityCheckModal';
 import axios from 'axios';
 import * as XLSX from 'xlsx';
@@ -214,7 +214,7 @@ const tableColumns = [
 const Row = ({
   row, handleOpenModal, handleRowClick, handleOpenEditModal,
   handleOpenDeleteModal, handleOpenSuccess, handleOpenQualityCheckModal,
-  handleOpenTransferModal, onCheckin, onCheckout,
+  handleOpenTransferModal, onCheckin, onCheckout, onMoveRoom,
   selectedColor, openRowId, setOpenRowId, index,
 }) => {
   if (!row) return null;
@@ -383,17 +383,32 @@ const Row = ({
         )}
 
         {/* Delete */}
-        {isPendingRow ? <TableCell align="center" sx={{ ...cellBase, borderLeft: '1px solid #E3E8F2', borderRight: '1px solid #E3E8F2', color: '#B0BAC9', borderTopRightRadius: '8px', borderBottomRightRadius: '8px' }}>-</TableCell> : (
+        {isPendingRow ? <TableCell align="center" sx={{ ...cellBase, borderLeft: '1px solid #E3E8F2', color: '#B0BAC9' }}>-</TableCell> : (
         <TableCell onClick={(e) => { e.stopPropagation(); handleOpenDeleteModal?.(row); }} align="center" sx={{
-          borderLeft: '1px solid #E3E8F2', borderRight: '1px solid #E3E8F2',
+          borderLeft: '1px solid #E3E8F2',
           borderTop: '1px solid #E3E8F2', borderBottom: '1px solid #E3E8F2',
           height: '36px', padding: 0, cursor: 'pointer', backgroundColor,
-          borderTopRightRadius: '8px', borderBottomRightRadius: '8px',
           '&:hover': { backgroundColor: 'rgba(231,74,59,0.15)' },
           '&:hover .del-icon': { color: '#C0392B', transform: 'scale(1.2)' },
         }}>
           <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', color: '#E5484D', p: '8px', transition: 'all 0.2s' }} className="del-icon">
             <FaTrash style={{ fontSize: '18px' }} />
+          </Box>
+        </TableCell>
+        )}
+
+        {/* Move cold room (after Delete) */}
+        {isPendingRow ? <TableCell align="center" sx={{ ...cellBase, borderLeft: '1px solid #E3E8F2', borderRight: '1px solid #E3E8F2', color: '#B0BAC9', borderTopRightRadius: '8px', borderBottomRightRadius: '8px' }}>-</TableCell> : (
+        <TableCell onClick={(e) => { e.stopPropagation(); onMoveRoom?.(row); }} align="center" sx={{
+          borderLeft: '1px solid #E3E8F2', borderRight: '1px solid #E3E8F2',
+          borderTop: '1px solid #E3E8F2', borderBottom: '1px solid #E3E8F2',
+          height: '36px', padding: 0, cursor: 'pointer', backgroundColor,
+          borderTopRightRadius: '8px', borderBottomRightRadius: '8px',
+          '&:hover': { backgroundColor: 'rgba(21,101,192,0.12)' },
+          '&:hover .mvr-icon': { color: '#0D47A1', transform: 'scale(1.2)' },
+        }}>
+          <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', color: '#0F3FC4', p: '8px', transition: 'all 0.2s' }} className="mvr-icon">
+            <FaDoorOpen style={{ fontSize: '18px' }} />
           </Box>
         </TableCell>
         )}
@@ -630,7 +645,7 @@ const exportToPDF = (rows) => {
 };
 
 // ─── Header columns สำหรับ <TableHead> (รวม DCS column ที่ position 3) ────────
-// ลำดับ: สถานะรถเข็น | อยู่ในห้องเย็น | เวลา DCS คงเหลือ | รายการ | ป้ายทะเบียน | Batch | Material | รายชื่อ | แผนผลิต | น้ำหนัก | ห้องเย็น | รายละเอียด | ลบ
+// ลำดับ: สถานะรถเข็น | อยู่ในห้องเย็น | เวลา DCS คงเหลือ | รายการ | ป้ายทะเบียน | Batch | Material | รายชื่อ | แผนผลิต | น้ำหนัก | ห้องเย็น | รายละเอียด | ย้าย | ลบ | ย้ายห้องเย็น
 const HEADER_COLS = [
   { name: 'สถานะรถเข็น',       width: '170px' },
   { name: 'รับเข้า',            width: '80px'  },
@@ -650,7 +665,7 @@ const HEADER_COLS = [
 ];
 
 // ─── Main TableMainprep ──────────────────────────────────────────────────────────
-const TableMainprep = ({ handleOpenModal, data, handleRowClick, handleOpenEditModal, handleOpenSuccess, handleOpenDeleteModal, onCheckin, onCheckout }) => {
+const TableMainprep = ({ handleOpenModal, data, handleRowClick, handleOpenEditModal, handleOpenSuccess, handleOpenDeleteModal, onCheckin, onCheckout, onMoveRoom }) => {
   const [searchTerm,    setSearchTerm]    = useState('');
   const [filteredRows,  setFilteredRows]  = useState([]);
   const [page,          setPage]          = useState(0);
@@ -764,12 +779,12 @@ const TableMainprep = ({ handleOpenModal, data, handleRowClick, handleOpenEditMo
                     <Box style={{ fontSize: '12px', color: '#ffffff' }}>{col.name}</Box>
                   </TableCell>
                 ))}
-                {['รายละเอียด','ย้าย','ลบ'].map((lbl, i, arr) => (
+                {['รายละเอียด','ย้าย','ลบ','ย้ายห้องเย็น'].map((lbl, i, arr) => (
                   <TableCell key={lbl} align="center" style={{
                     backgroundColor: '#1552F0',
                     borderTop: '1px solid #E3E8F2', borderBottom: '1px solid #E3E8F2',
                     borderLeft: '1px solid #f2f2f2', borderRight: '1px solid #E3E8F2',
-                    padding: '4px', width: '80px',
+                    padding: '4px', width: lbl === 'ย้ายห้องเย็น' ? '100px' : '80px',
                     borderTopRightRadius: i === arr.length - 1 ? '8px' : 0,
                     borderBottomRightRadius: i === arr.length - 1 ? '8px' : 0,
                   }}>
@@ -787,12 +802,12 @@ const TableMainprep = ({ handleOpenModal, data, handleRowClick, handleOpenEditMo
                     handleOpenEditModal={handleOpenEditModal} handleOpenDeleteModal={handleOpenDeleteModal}
                     handleOpenQualityCheckModal={handleOpenQualityCheckModal}
                     handleOpenTransferModal={handleOpenTransferModal}
-                    onCheckin={onCheckin} onCheckout={onCheckout}
+                    onCheckin={onCheckin} onCheckout={onCheckout} onMoveRoom={onMoveRoom}
                     handleOpenSuccess={handleOpenSuccess}
                     selectedColor={selectedColor}
                     openRowId={openRowId} setOpenRowId={setOpenRowId} index={i} />
                 ))
-                : <TableRow><TableCell colSpan={HEADER_COLS.length + 3} align="center" sx={{ padding: '20px', fontSize: '14px', color: '#6B7489' }}>ไม่มีรายการวัตถุดิบในขณะนี้</TableCell></TableRow>}
+                : <TableRow><TableCell colSpan={HEADER_COLS.length + 4} align="center" sx={{ padding: '20px', fontSize: '14px', color: '#6B7489' }}>ไม่มีรายการวัตถุดิบในขณะนี้</TableCell></TableRow>}
             </TableBody>
           </Table>
         </TableContainer>

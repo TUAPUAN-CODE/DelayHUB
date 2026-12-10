@@ -7631,6 +7631,93 @@ ORDER BY rmm.mapping_id DESC
         }
     });
 
+    // ย้ายรถเข็นไปช่องจอดในห้องเย็นอื่น (ระบุทั้ง cs_id + slot_id เพราะรหัสช่องอาจซ้ำข้ามห้องในห้องเย็นใหญ่)
+    // body: { tro_id, cs_id, slot_id }  (cs_id/slot_id = ช่องปลายทาง)
+    router.put("/coldstorages/move-room", async (req, res) => {
+        const { tro_id, cs_id, slot_id } = req.body || {};
+        const csId = parseInt(cs_id, 10);
+        if (!tro_id || !Number.isInteger(csId) || !slot_id) {
+            return res.status(400).json({ success: false, message: "กรุณาระบุรถเข็น ห้องเย็น และช่องจอดปลายทางให้ครบ" });
+        }
+
+        let transaction;
+        try {
+            const pool = await connectToDatabase();
+            if (!pool) return res.status(503).json({ success: false, message: "Database unavailable" });
+
+            transaction = new sql.Transaction(pool);
+            await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+
+            // ช่องเดิมของรถเข็น (ต้องอยู่ในห้องเย็นอยู่ก่อนจึงจะย้ายได้)
+            const oldSlotResult = await transaction.request()
+                .input("tro_id", sql.VarChar(4), String(tro_id))
+                .query("SELECT cs_id, slot_id FROM Slot WITH (UPDLOCK, HOLDLOCK) WHERE tro_id = @tro_id");
+
+            if (oldSlotResult.recordset.length !== 1) {
+                await safeRollback(transaction);
+                return res.status(400).json({ success: false, message: "รถเข็นนี้ไม่ได้อยู่ในช่องจอดของห้องเย็น" });
+            }
+            const oldSlot = oldSlotResult.recordset[0];
+
+            if (oldSlot.cs_id === csId && String(oldSlot.slot_id) === String(slot_id)) {
+                await safeRollback(transaction);
+                return res.status(400).json({ success: false, message: "ช่องปลายทางต้องไม่ใช่ช่องเดิม" });
+            }
+
+            // ช่องปลายทาง: ต้องมีอยู่ ว่าง และเปิดใช้งาน
+            const newSlotResult = await transaction.request()
+                .input("cs_id", sql.Int, csId)
+                .input("slot_id", sql.VarChar(50), String(slot_id))
+                .query("SELECT tro_id, slot_status FROM Slot WITH (UPDLOCK, HOLDLOCK) WHERE cs_id = @cs_id AND slot_id = @slot_id");
+
+            if (newSlotResult.recordset.length === 0) {
+                await safeRollback(transaction);
+                return res.status(404).json({ success: false, message: "ไม่พบช่องจอดปลายทางในระบบ" });
+            }
+            const newSlot = newSlotResult.recordset[0];
+            if (newSlot.tro_id !== null) {
+                await safeRollback(transaction);
+                return res.status(400).json({ success: false, message: `ช่อง ${slot_id} ไม่ว่างแล้ว กรุณาเลือกช่องใหม่` });
+            }
+            if (newSlot.slot_status === false || newSlot.slot_status === 0) {
+                await safeRollback(transaction);
+                return res.status(400).json({ success: false, message: `ช่อง ${slot_id} ปิดใช้งาน` });
+            }
+
+            // ใส่รถเข็นลงช่องใหม่ (กันชนซ้ำด้วย tro_id IS NULL) แล้วเคลียร์ช่องเดิม
+            const fillResult = await transaction.request()
+                .input("tro_id", sql.VarChar(4), String(tro_id))
+                .input("cs_id", sql.Int, csId)
+                .input("slot_id", sql.VarChar(50), String(slot_id))
+                .query("UPDATE Slot SET tro_id = @tro_id, reserved_at = NULL, status = 'moveroom' WHERE cs_id = @cs_id AND slot_id = @slot_id AND tro_id IS NULL");
+            if (fillResult.rowsAffected[0] === 0) {
+                await safeRollback(transaction);
+                return res.status(400).json({ success: false, message: `ช่อง ${slot_id} ถูกใช้งานโดยรถเข็นอื่นแล้ว กรุณาเลือกช่องใหม่` });
+            }
+
+            await transaction.request()
+                .input("tro_id", sql.VarChar(4), String(tro_id))
+                .input("old_cs_id", sql.Int, oldSlot.cs_id)
+                .input("old_slot_id", sql.VarChar(50), String(oldSlot.slot_id))
+                .query("UPDATE Slot SET tro_id = NULL, status = 'moveroom' WHERE cs_id = @old_cs_id AND slot_id = @old_slot_id AND tro_id = @tro_id");
+
+            await transaction.commit();
+
+            io.emit("slotUpdated", { slot_id: String(oldSlot.slot_id), cs_id: oldSlot.cs_id });
+            io.emit("slotUpdated", { slot_id: String(slot_id), cs_id: csId });
+            return res.status(200).json({
+                success: true,
+                message: "ย้ายห้องเย็นสำเร็จ",
+                from: { cs_id: oldSlot.cs_id, slot_id: oldSlot.slot_id },
+                to: { cs_id: csId, slot_id: String(slot_id) },
+            });
+        } catch (err) {
+            if (transaction) { try { await safeRollback(transaction); } catch (_) { /* already rolled back */ } }
+            console.error("❌ [Route /coldstorages/move-room] Error:", err);
+            return res.status(500).json({ success: false, message: "ย้ายห้องเย็นไม่สำเร็จ", error: err.message });
+        }
+    });
+
 
     // ประวัติห้องเย็น
     router.get("/coldstorage/history", async (req, res) => {
