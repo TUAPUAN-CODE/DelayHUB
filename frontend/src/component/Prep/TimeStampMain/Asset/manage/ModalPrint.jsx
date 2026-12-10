@@ -5,7 +5,7 @@ import PrintIcon from "@mui/icons-material/Print";
 import CancelIcon from "@mui/icons-material/CancelOutlined";
 import { RemarkCsLine } from "../../../../Layout/RemarkCs";
 
-const ModalPrint = ({ open, onClose, rowData, onPrinted }) => {
+const ModalPrint = ({ open, onClose, rowData }) => {
   useEffect(() => {
     // Create a style element for print media
     const style = document.createElement('style');
@@ -85,8 +85,6 @@ const ModalPrint = ({ open, onClose, rowData, onPrinted }) => {
   }, [onClose]);
 
   const handlePrint = () => {
-    // optional: the page that opened the slip records the print (QC history: count + last time of the row)
-    if (onPrinted) onPrinted();
     window.print();
   };
 
