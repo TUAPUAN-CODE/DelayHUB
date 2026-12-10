@@ -1,7 +1,6 @@
 const { placeholders, bindList } = require("../lib/sqlParams");
 const { safeRollback } = require("../lib/safeRollback");
 const { cached } = require("../lib/sheetCache");
-const { logQcPrint, attachQcPrints, toMappingId } = require("../lib/qcPrintLog");
 module.exports = (io) => {
 	const express = require("express");
 	const { connectToDatabase } = require("../database/db");
@@ -1164,32 +1163,8 @@ ORDER BY MAX(htr.cooked_date) DESC;
 				return item;
 			});
 
-			// how many times each row's slip was printed and when last (column "พิมพ์"); the list is still sent if this fails
-			try {
-				await attachQcPrints(pool, formattedData);
-			} catch (err) {
-				console.error("❌ [Route /qc/History/ByDate] print log error:", err);
-			}
-
 			console.log('Sending response with', formattedData.length, 'records');
 			res.json({ success: true, data: formattedData, total: formattedData.length });
-		} catch (err) {
-			console.error("SQL error:", err);
-			res.status(500).json({ success: false, error: err.message });
-		}
-	});
-
-	// one press of "พิมพ์" in the slip of the QC history page: { mapping_id, created_at } -> { print_count, last_printed_at } of that row
-	router.post("/qc/History/print-log", async (req, res) => {
-		try {
-			const mappingId = toMappingId(req.body?.mapping_id);
-			if (!mappingId) return res.status(400).json({ success: false, error: "mapping_id ไม่ถูกต้อง" });
-
-			const pool = await connectToDatabase();
-			if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
-
-			const data = await logQcPrint(pool, { mappingId, createdAt: req.body?.created_at, user: req.user });
-			res.json({ success: true, data });
 
 		} catch (err) {
 			console.error("SQL error:", err);
