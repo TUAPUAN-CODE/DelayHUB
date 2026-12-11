@@ -970,69 +970,6 @@ const MaterialItem = ({
                     </Box>
                 )}
 
-                {/* Packaging Deadline Section */}
-                {deadlineInfo.start && deadlineInfo.end && Location === "บรรจุ" && (
-                    <Box sx={{
-                        mb: 1.5,
-                        mt: 1,
-                        py: 0.5,
-                        backgroundColor: deadlineInfo.isExpired ? '#fff3f3' : '#f9f9f9',
-                        borderRadius: '4px',
-                        border: `1px dashed ${deadlineInfo.isExpired ? '#ff6b6b' : '#ccc'}`,
-                        padding: '8px',
-                        '@media print': {
-                            marginTop: '4px',
-                            marginBottom: '4px',
-                            padding: '4px',
-                        },
-                    }}>
-                        <Typography
-                            variant="subtitle2"
-                            sx={{
-                                fontSize: fontSizes.label.screen,
-                                fontWeight: "bold",
-                                color: deadlineInfo.isExpired ? '#ff4444' : '#2388d1',
-                                mb: 0.5,
-                                '@media print': {
-                                    fontSize: fontSizes.label.print,
-                                    marginBottom: '2px',
-                                },
-                            }}
-                        >
-                            {deadlineInfo.isExpired ? 'วัตถุดิบนี้เลยกำหนดบรรจุแล้ว' : 'บรรจุเสร็จ ภายใน'} ({formatTimeAllowed(deadlineInfo.timeAllowed, deadlineInfo.isExpired)})
-                        </Typography>
-
-                        {!deadlineInfo.isExpired && (
-                            <>
-                                <Box sx={{
-                                    mb: 0.5,
-                                    '@media print': {
-                                        marginBottom: '1px',
-                                    },
-                                }}>
-                                    <InlineInfoItem
-                                        label="เริ่ม"
-                                        value={formatThaiDateTime(deadlineInfo.start) + " น."}
-                                        fontSizes={fontSizes}
-                                    />
-                                </Box>
-
-                                <Box sx={{
-                                    mb: 0,
-                                    '@media print': {
-                                        marginBottom: '0',
-                                    },
-                                }}>
-                                    <InlineInfoItem
-                                        label="ถึง"
-                                        value={formatThaiDateTime(deadlineInfo.end) + " น."}
-                                        fontSizes={fontSizes}
-                                    />
-                                </Box>
-                            </>
-                        )}
-                    </Box>
-                )}
 
                 {item.name_edit_prod_two && item.name_edit_prod_two !== "-" && (
                     <>
