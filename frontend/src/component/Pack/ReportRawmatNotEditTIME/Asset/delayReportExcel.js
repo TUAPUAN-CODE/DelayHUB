@@ -4,7 +4,7 @@
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import templateUrl from '../../../../assets/templates/F3PFPV04.xlsx?url';
 import {
-  getRemappedRow, isSpecialGroup, calcDBS1Minutes, calcDBS2Minutes, calcDBS3Minutes, calcDBS4Minutes,
+  getRemappedRow, isSpecialGroup, calcDBS1Minutes, calcDBS2Minutes, calcDBS3Minutes, calcDBS4Minutes, formatMinutesToTime,
 } from './delayReportCore';
 import { reportRemark } from '../../../Sheet/Asset/fishBatch';
 
@@ -17,7 +17,8 @@ const p2 = (n) => String(n).padStart(2, '0');
 const toDate = (v) => { if (!v || v === '-') return null; const d = new Date(String(v).replace(' ', 'T')); return Number.isNaN(d.getTime()) ? null : d; };
 const fmtDT = (v) => { const d = toDate(v); return d ? `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${String(d.getFullYear() + 543).slice(-2)} ${p2(d.getHours())}:${p2(d.getMinutes())}` : ''; };
 const fmtD = (v) => { const d = toDate(v); return d ? `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear() + 543}` : ''; };
-const hours = (min) => (min === null || min === undefined || Number.isNaN(min) ? '' : Math.round((min / 60) * 100) / 100);
+// ดีเลย์ในเซลล์เป็นข้อความ "2 h 13 m" เหมือนตารางหน้าเว็บ (ไม่มีค่า = เว้นว่าง)
+const hm = (min) => (min === null || min === undefined || Number.isNaN(min) ? '' : formatMinutesToTime(Math.max(0, min)).replace(/^-$/, '0 m'));
 
 const colNo = (ref) => ref.replace(/\d+$/, '').split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
 
@@ -60,10 +61,10 @@ const lineOf = (row) => {
     R: row.odor ?? row.qc_odor ?? '',
     S: row.texture ?? row.qc_texture ?? '',
     T: fmtDT(m._A), U: fmtDT(m._B), V: fmtDT(m._C), W: fmtDT(m._D), X: fmtDT(m._E), Y: fmtDT(m._F),
-    Z: hours(calcDBS1Minutes(m, row)),
-    AA: hours(calcDBS2Minutes(m, sp)),
-    AB: hours(calcDBS3Minutes(m, sp)),
-    AC: hours(calcDBS4Minutes(m, sp, row)),
+    Z: hm(calcDBS1Minutes(m, row)),
+    AA: hm(calcDBS2Minutes(m, sp)),
+    AB: hm(calcDBS3Minutes(m, sp)),
+    AC: hm(calcDBS4Minutes(m, sp, row)),
     AD: reportRemark(row),
   };
 };
