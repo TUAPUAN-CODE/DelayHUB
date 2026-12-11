@@ -819,6 +819,64 @@ router.put("/sheet/global-settings", async (req, res) => {
   }
 });
 
+// ── วิธีรับเข้า / ส่งออกห้องเย็นของทั้งระบบ: "button" = แบบเดิม (กดปุ่มได้เลย) · "scan" = ต้องสแกน QR รถเข็นหรือสลีปก่อน ──
+// เก็บใน SheetUserPrefs แถว user_id = 0, sheet_key = 'cold-checkin-mode' · อ่านได้ทุกคน (หน้าห้องเย็นอ่านทุกครั้งที่กดรับเข้า/ส่งออก)
+// เปลี่ยนได้เฉพาะรหัสพนักงานใน COLD_CHECKIN_MODE_USERS ของ .env (คั่นด้วย ,) ไม่ตั้ง = 6760011 (Supervisor) — server ตรวจจาก token
+const COLD_MODE_KEY = "cold-checkin-mode";
+const coldModeAdmins = () => String(process.env.COLD_CHECKIN_MODE_USERS || "6760011").split(",").map((v) => parseInt(v.trim(), 10)).filter(Number.isInteger);
+const canChangeColdMode = (req) => !!(req.user && coldModeAdmins().includes(Number(req.user.user_id)));
+
+router.get("/sheet/cold-checkin-mode", async (req, res) => {
+  try {
+    const pool = await connectToDatabase();
+    if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
+    let cfg = {};
+    try {
+      const result = await withPrefsTable(pool, () => pool.request()
+        .input("user_id", sql.Int, GLOBAL_USER_ID)
+        .input("sheet_key", sql.NVarChar(50), COLD_MODE_KEY)
+        .query("SELECT config, FORMAT(updated_at, 'yyyy-MM-dd HH:mm:ss') AS updated_at FROM SheetUserPrefs WHERE user_id = @user_id AND sheet_key = @sheet_key"));
+      const row = result.recordset[0];
+      if (row) cfg = { ...JSON.parse(row.config || "{}"), updated_at: row.updated_at };
+    } catch (err) {
+      if (!isMissingTable(err)) throw err; // ยังไม่มีตาราง = ยังไม่เคยตั้ง = แบบเดิม
+    }
+    res.json({ success: true, data: [{ mode: cfg.mode === "scan" ? "scan" : "button", updated_by: cfg.updated_by ?? null, updated_at: cfg.updated_at ?? null, can_change: canChangeColdMode(req) }] });
+  } catch (err) {
+    console.error("[Route GET /sheet/cold-checkin-mode] Error:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.put("/sheet/cold-checkin-mode", async (req, res) => {
+  const mode = req.body && req.body.mode;
+  if (mode !== "scan" && mode !== "button") return res.status(400).json({ success: false, error: "โหมดไม่ถูกต้อง" });
+  if (!canChangeColdMode(req)) {
+    logger.warn("cold_checkin_mode_forbidden", { id: req.id, by: req.user ? req.user.user_id : null });
+    return res.status(403).json({ success: false, error: "บัญชีนี้ไม่มีสิทธิ์เปลี่ยนวิธีรับเข้า/ส่งออกห้องเย็น" });
+  }
+  try {
+    const pool = await connectToDatabase();
+    if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
+    const config = JSON.stringify({ mode, updated_by: req.user.user_id });
+    await withPrefsTable(pool, () => pool.request()
+      .input("user_id", sql.Int, GLOBAL_USER_ID)
+      .input("sheet_key", sql.NVarChar(50), COLD_MODE_KEY)
+      .input("config", sql.NVarChar(sql.MAX), config)
+      .query(`
+        UPDATE SheetUserPrefs SET config = @config, updated_at = GETDATE()
+        WHERE user_id = @user_id AND sheet_key = @sheet_key;
+        IF @@ROWCOUNT = 0
+          INSERT INTO SheetUserPrefs (user_id, sheet_key, config) VALUES (@user_id, @sheet_key, @config);
+      `));
+    logger.info("cold_checkin_mode_saved", { id: req.id, by: req.user.user_id, mode });
+    res.json({ success: true, message: "บันทึกการตั้งค่าสำเร็จ", data: [{ mode, can_change: true }] });
+  } catch (err) {
+    console.error("[Route PUT /sheet/cold-checkin-mode] Error:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // ── Supervisor edit of a table row (in-process / done) ────────────────────
 // Only role 6 / 8 (rule in lib/authMiddleware.js). Every column that may be edited is listed here — the column name never comes from the request,
 // only from this list, so it can be put in the statement; the value is always a parameter. One request = one mapping, all changes in one transaction.

@@ -1,6 +1,7 @@
 import Header from "../../Layout/Header";
 import Buttom from "../../Layout/Buttom";
 import ParentComponent from "./Asset/ParentComponent";
+import { ColdScanModeSwitch } from "../../ColdStorage/RoomTableSupervisor/Asset/flow/ColdScanGate";
 
 const TrackTrolleyQC = () => {
   return (
@@ -10,6 +11,8 @@ const TrackTrolleyQC = () => {
     >
       <main className="max-w-8xl mx-auto py-1 px-1 lg:px-8">
         <Header title="ตรวจสอบสถานะวัตถุดิบ" />
+        {/* วิธีรับเข้า/ส่งออกห้องเย็นของทั้งระบบ — แสดงเฉพาะบัญชีที่ server อนุญาต */}
+        <ColdScanModeSwitch />
       </main>
       <main className="max-w-8xl mx-auto py-1 px-1 lg:px-8">
         <ParentComponent />

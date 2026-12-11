@@ -129,7 +129,7 @@ const ParentComponent = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [pendingError, setPendingError] = useState(false);
   const flowsRef = useRef(null);
-  // รับเข้า / ส่งออก: in the "สแกน QR" mode of the account (switch on the Sheet page) the QR of the trolley or of a slip on it has to be scanned first
+  // รับเข้า / ส่งออก: in the "สแกน QR" mode of the system (switch on the Supervisor › รถเข็น pages) the QR of the trolley or of a slip on it has to be scanned first
   const { gate: coldGate, dialog: coldScanDialog } = useColdScanGate(tableData);
 
   // 2. filter diff ระหว่าง 2 ฟิลด์วันที่ vs threshold

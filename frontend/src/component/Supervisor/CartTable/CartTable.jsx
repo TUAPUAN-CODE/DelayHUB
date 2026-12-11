@@ -3,6 +3,7 @@ import React from "react";
 import Header from "../../Layout/Header";
 import Buttom from "../../Layout/Buttom";
 import CartMain from "./Asset/CartMain"
+import { ColdScanModeSwitch } from "../../ColdStorage/RoomTableSupervisor/Asset/flow/ColdScanGate";
 
 const CartTable = () => {
   return (
@@ -10,6 +11,8 @@ const CartTable = () => {
       {/* Header - ความสูงคงที่ */}
       <header className="shrink-0">
         <Header title="Cart Management | ตารางจัดการรถเข็น" />
+        {/* วิธีรับเข้า/ส่งออกห้องเย็นของทั้งระบบ — แสดงเฉพาะบัญชีที่ server อนุญาต */}
+        <ColdScanModeSwitch />
       </header>
 
       {/* Main Content - ใช้พื้นที่ที่เหลือทั้งหมด แก้ไขจาก max-w-8xl เป็น w-full */}
