@@ -1,4 +1,5 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import axios from 'axios';
 import { IconButton, Tooltip, Box } from '@mui/material';
 import PrintIcon from '@mui/icons-material/Print';
 import ModalPrint from './ModalPrint';
@@ -8,6 +9,7 @@ import DataGrid from '../../../Layout/DataGrid/DataGrid';
 import { DEFAULT_EXT } from '../../../Sheet/Asset/ColorSettings';
 import QcDetail from './QcDetail';
 
+const API_URL = import.meta.env.VITE_API_URL;
 const NO_TOOLS = { tools: () => [] };
 const GROUPS = [
   { key: 'info', label: 'ข้อมูลวัตถุดิบ', color: '#1552F0' },
@@ -16,6 +18,10 @@ const GROUPS = [
 ];
 const rowKeyOf = (r) => `${r.mapping_id}_${r.created_at ?? ''}`;
 const isWait = (r) => Number(r.rework_wait) === 1; // "รอกลับมาเตรียม": no QC data, printed with the prep slip
+/** 'yyyy-MM-dd HH:mm:ss' (server time) -> 'dd/MM/yyyy HH:mm:ss' */
+const fmtPrintTime = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2}:\d{2})/.exec(String(v || '')); return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}` : String(v || ''); };
+/** every print time of a row: the ones from the server + the ones just printed on this screen (without duplicates, oldest first) */
+const printTimesOf = (r, printedNow) => [...new Set([...(Array.isArray(r.print_times) ? r.print_times : []), ...(printedNow[r.mapping_id] || [])])].sort();
 const firstLine = (v) => String(v ?? '').split('\n').map((x) => x.trim()).filter(Boolean).join(', ');
 const batchOf = (r) => firstLine(r.batch_after) || firstLine(r.batch_before) || '';
 const wt = (r) => (r.weight_RM !== null && r.weight_RM !== undefined && r.weight_RM !== '' && !Number.isNaN(parseFloat(r.weight_RM)) ? parseFloat(r.weight_RM) : null);
@@ -65,17 +71,45 @@ const DETAIL_TABS = [{ key: 'qc', label: 'ผลตรวจ QC', render: (row) 
 const QcHisTable = ({ filteredData = [], loading = false }) => {
   const [printRow, setPrintRow] = useState(null);
   const [activeKey, setActiveKey] = useState(null);
+  const [printedNow, setPrintedNow] = useState({}); // mapping_id -> times printed on this screen (shown at once, before the list is loaded again)
+
+  // log each print of the open slip (both slips): "beforeprint" fires when the print button (or Ctrl+P) opens the print dialog
+  const printMappingId = printRow ? printRow.mapping_id : null;
+  useEffect(() => {
+    if (printMappingId === null || printMappingId === undefined) return undefined;
+    const logPrint = async () => {
+      try {
+        const res = await axios.post(`${API_URL}/api/qc/History/print-log`, { mapping_id: printMappingId });
+        const at = res.data?.data?.[0]?.printed_at;
+        if (at) setPrintedNow((prev) => ({ ...prev, [printMappingId]: [...(prev[printMappingId] || []), at] }));
+      } catch (err) {
+        console.error('บันทึกเวลาพิมพ์ error:', err);
+      }
+    };
+    window.addEventListener('beforeprint', logPrint);
+    return () => window.removeEventListener('beforeprint', logPrint);
+  }, [printMappingId]);
 
   const columns = useMemo(() => [
     ...COLUMNS_BASE,
-    { key: 't_print', label: 'พิมพ์', group: 'tool', kind: 'tool', width: 70, frozen: false, render: (r) => (
-      <Tooltip title="พิมพ์ข้อมูล">
-        <IconButton aria-label="print" size="small" onClick={(e) => { e.stopPropagation(); setPrintRow(r); }} sx={{ width: 30, height: 30, border: '1px solid #E3E8F2', backgroundColor: '#ffffff' }}>
-          <PrintIcon fontSize="small" color="action" />
-        </IconButton>
-      </Tooltip>
-    ) },
-  ], []);
+    { key: 't_print', label: 'พิมพ์', group: 'tool', kind: 'tool', width: 200, frozen: false, render: (r) => {
+      const times = printTimesOf(r, printedNow);
+      return (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Tooltip title="พิมพ์ข้อมูล">
+            <IconButton aria-label="print" size="small" onClick={(e) => { e.stopPropagation(); setPrintRow(r); }} sx={{ width: 30, height: 30, flexShrink: 0, border: '1px solid #E3E8F2', backgroundColor: '#ffffff' }}>
+              <PrintIcon fontSize="small" color="action" />
+            </IconButton>
+          </Tooltip>
+          {times.length > 0 && (
+            <Box sx={{ display: 'flex', flexDirection: 'column', fontSize: 11, lineHeight: 1.35, color: '#475569', whiteSpace: 'nowrap' }}>
+              {times.map((t, i) => <span key={`${t}_${i}`}>{times.length > 1 ? `${i + 1}. ` : ''}{fmtPrintTime(t)}</span>)}
+            </Box>
+          )}
+        </Box>
+      );
+    } },
+  ], [printedNow]);
   const onRowClick = useCallback((r) => setActiveKey((k) => (k === rowKeyOf(r) ? null : rowKeyOf(r))), []);
   const closePrint = () => setPrintRow(null);
 
