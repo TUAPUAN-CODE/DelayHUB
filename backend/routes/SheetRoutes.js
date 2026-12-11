@@ -845,6 +845,8 @@ HIST_TEXT.forEach((c) => { EDIT_MAP[c] = { t: "hist", sql: () => sql.NVarChar(50
 const HIST_MIRROR = ["weight_RM", "tray_count", "tro_id", "rmm_line_name", "dest"];
 const EDIT_TEXT_MAX = 500;
 const EDIT_BATCH_MAX = 60;
+// body.assign_slot (หน้าเปลี่ยนสถานะ "อยู่ในห้องเย็น"): ห้องเย็นที่ให้หาช่องว่างให้รถเข็นอัตโนมัติ ตามลำดับนี้ — ห้อง 8 เป็นตัวเลือกสุดท้าย
+const AUTO_SLOT_CS = [1, 2, 3, 4, 5, 7, 8];
 const DATETIME_RE = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/;
 
 let editLogChecked = false;
@@ -1102,6 +1104,36 @@ const sheetEditHandler = (opts = {}) => async (req, res) => {
           await safeRollback(tx); return res.status(400).json({ success: false, error: `ไม่พบรถเข็น "${x.value}" ในระบบ กรุณาเลือกจากรายการ` });
         }
       }
+      // body.assign_slot: put the trolley into the first free slot of AUTO_SLOT_CS (the trolley number is required): Slot.tro_id + Trolley.cs_id/slot_id/tro_status,
+      // the same columns that moving a trolley to another slot writes (/coldstorage/moveslot). A trolley that already stands in a slot keeps it.
+      let assignedSlot = null;
+      if (body.assign_slot === true) {
+        const tro = (applied.find((x) => x.col === "tro_id") || {}).value ?? mapRow.tro_id;
+        if (!tro) { await safeRollback(tx); return res.status(400).json({ success: false, error: "ต้องระบุรถเข็นก่อนจัดช่องเข้าห้องเย็น" }); }
+        const troId = String(tro);
+        const stands = await new sql.Request(tx).input("t", sql.VarChar(4), troId)
+          .query("SELECT TOP 1 cs_id, slot_id FROM Slot WITH (UPDLOCK, HOLDLOCK) WHERE tro_id = @t");
+        if (stands.recordset.length) {
+          assignedSlot = { cs_id: stands.recordset[0].cs_id, slot_id: stands.recordset[0].slot_id, kept: true };
+        } else {
+          const pr = new sql.Request(tx);
+          AUTO_SLOT_CS.forEach((c, i) => pr.input(`c${i}`, sql.Int, c));
+          const free = await pr.query(`
+            SELECT TOP 1 s.cs_id, s.slot_id
+            FROM Slot s WITH (UPDLOCK, HOLDLOCK)
+            WHERE s.cs_id IN (${AUTO_SLOT_CS.map((_, i) => `@c${i}`).join(",")}) AND s.tro_id IS NULL AND s.slot_status = 1
+            ORDER BY CASE WHEN s.cs_id = ${AUTO_SLOT_CS[AUTO_SLOT_CS.length - 1]} THEN 1 ELSE 0 END, s.cs_id, s.slot_id`);
+          if (!free.recordset.length) { await safeRollback(tx); return res.status(409).json({ success: false, error: "ไม่มีช่องว่างในห้องเย็นที่กำหนด" }); }
+          const pick = free.recordset[0];
+          const took = await new sql.Request(tx).input("t", sql.VarChar(4), troId).input("cs", sql.Int, pick.cs_id).input("sl", sql.VarChar(50), String(pick.slot_id))
+            .query("UPDATE Slot SET tro_id = @t, reserved_at = NULL, status = '/sheet/edit' WHERE cs_id = @cs AND slot_id = @sl AND tro_id IS NULL");
+          if (!took.rowsAffected[0]) { await safeRollback(tx); return res.status(409).json({ success: false, error: "ช่องจอดถูกใช้ไปก่อนแล้ว กรุณาลองอีกครั้ง" }); }
+          await new sql.Request(tx).input("t", sql.VarChar(4), troId).input("cs", sql.Int, pick.cs_id).input("sl", sql.VarChar(50), String(pick.slot_id))
+            .query("UPDATE Trolley SET cs_id = @cs, slot_id = @sl, tro_status = 0, rsrv_timestamp = NULL WHERE tro_id = @t");
+          assignedSlot = { cs_id: pick.cs_id, slot_id: pick.slot_id, kept: false };
+          extraLog.push({ tn: "Slot", cn: "tro_id", ov: null, nv: `${troId} (ห้อง ${pick.cs_id} ช่อง ${pick.slot_id})` });
+        }
+      }
       const virtSets = applied.filter((x) => x.def.t === "virt");
       let nextProd = mapRow.prod_id; let nextMat = mapRow.mat;
       for (const x of virtSets) {
@@ -1185,7 +1217,8 @@ const sheetEditHandler = (opts = {}) => async (req, res) => {
       await tx.commit();
       invalidateSheetCache();
       console.log(`✅ [Sheet edit] mapping ${mappingId} โดย user ${user.user_id ?? "-"}: ${applied.map((x) => x.col).join(", ")}`);
-      res.json({ success: true, changed: applied.length, message: `แก้ไขข้อมูล ${applied.length} ช่องสำเร็จ` });
+      res.json({ success: true, changed: applied.length, assigned_slot: assignedSlot,
+        message: assignedSlot && !assignedSlot.kept ? `แก้ไขสำเร็จ · จัดรถเข็นเข้าห้อง ${assignedSlot.cs_id} ช่อง ${assignedSlot.slot_id}` : `แก้ไขข้อมูล ${applied.length} ช่องสำเร็จ` });
     } catch (err) {
       await safeRollback(tx);
       throw err;

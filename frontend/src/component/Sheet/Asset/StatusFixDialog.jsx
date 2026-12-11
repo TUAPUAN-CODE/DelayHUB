@@ -11,6 +11,7 @@ const PRESETS = [
   { label: "รอบรรจุเสร็จ", note: "ไม่อยู่บนรถเข็น", values: { rm_status: "QcCheck", stay_place: "จุดเตรียม", dest: "บรรจุ" }, noTrolley: true },
   { label: "รอ QC Check", note: "อยู่บนรถเข็น", values: { rm_status: "รอQCตรวจสอบ", stay_place: "จุดเตรียม", dest: "รอCheckin" } },
   { label: "รอห้องเย็นรับเข้า", note: "อยู่บนรถเข็น", values: { rm_status: "QcCheck", stay_place: "จุดเตรียม", dest: "เข้าห้องเย็น" } },
+  { label: "อยู่ในห้องเย็น", note: "ต้องมีรถเข็น · จัดช่องให้อัตโนมัติ", values: { rm_status: "QcCheck", stay_place: "เข้าห้องเย็น", dest: "ห้องเย็น" }, assignSlot: true },
   { label: "รอเตรียมวัตถุดิบใหม่", note: "ส่งกลับแก้ไข", values: { rm_status: "รอแก้ไข" } },
   { label: "Done (สำเร็จ)", note: "ปิดงานแล้ว", values: { rm_status: "สำเร็จ", dest: "บรรจุเสร็จ" } },
 ];
@@ -27,6 +28,8 @@ const StatusFixDialog = ({ open, row, hu, onClose, onSaved }) => {
   const [vals, setVals] = useState({ rm_status: "", stay_place: "", dest: "", tro_id: "" });
   const [opts, setOpts] = useState({ dest: [], stay: [], tro: [] });
   const [release, setRelease] = useState(true);
+  const [slotOffer, setSlotOffer] = useState(false); // the preset "อยู่ในห้องเย็น" was picked: offer the automatic slot
+  const [autoSlot, setAutoSlot] = useState(false); // preset "อยู่ในห้องเย็น": the server puts the trolley into the first free slot (rooms 1-5, 7, then 8)
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -34,7 +37,7 @@ const StatusFixDialog = ({ open, row, hu, onClose, onSaved }) => {
   useEffect(() => {
     if (!open || !row) return;
     setVals({ rm_status: row.rm_status ?? "", stay_place: row.stay_place ?? "", dest: row.dest ?? "", tro_id: row.tro_id ?? "" });
-    setReason(""); setError(""); setRelease(true);
+    setReason(""); setError(""); setRelease(true); setAutoSlot(false); setSlotOffer(false);
   }, [open, row]);
 
   useEffect(() => {
@@ -68,10 +71,11 @@ const StatusFixDialog = ({ open, row, hu, onClose, onSaved }) => {
     return built.find((r) => r.mapping_id === row.mapping_id)?.__status || null;
   }, [row, hu, vals]);
 
-  const apply = (p) => { setVals((s) => ({ ...s, ...p.values, ...(p.noTrolley ? { tro_id: "" } : {}) })); };
+  const apply = (p) => { setVals((s) => ({ ...s, ...p.values, ...(p.noTrolley ? { tro_id: "" } : {}) })); setAutoSlot(Boolean(p.assignSlot)); setSlotOffer(Boolean(p.assignSlot)); };
   const clearsTrolley = "tro_id" in changes && changes.tro_id === null;
   const save = async () => {
     if (!Object.keys(changes).length) { setError("ยังไม่ได้เปลี่ยนค่าใด"); return; }
+    if (autoSlot && !vals.tro_id) { setError("ต้องเลือกรถเข็นก่อน เพื่อให้ระบบจัดช่องในห้องเย็นให้"); return; }
     if (!reason.trim()) { setError("กรุณาระบุเหตุผลที่แก้ไข (บันทึกในประวัติ)"); return; }
     setSaving(true); setError("");
     try {
@@ -80,6 +84,7 @@ const StatusFixDialog = ({ open, row, hu, onClose, onSaved }) => {
       const res = await axios.patch(`${API_URL}/api/sheet/edit`, {
         mapping_id: row.mapping_id, changes, expected, reason: reason.trim(),
         ...(clearsTrolley ? { allow_clear_tro: true, release_trolley: release } : {}),
+        ...(autoSlot ? { assign_slot: true } : {}),
       });
       if (!res.data?.success) throw new Error(res.data?.error || "แก้ไขไม่สำเร็จ");
       onSaved?.(res.data.message || "แก้ไขสถานะสำเร็จ");
@@ -119,6 +124,7 @@ const StatusFixDialog = ({ open, row, hu, onClose, onSaved }) => {
             <Autocomplete size="small" options={[NO_TROLLEY, ...withCurrent(opts.tro, vals.tro_id)]} value={vals.tro_id ? { value: vals.tro_id, label: `รถเข็น ${vals.tro_id}` } : NO_TROLLEY}
               onChange={(_, v) => set("tro_id")(v?.value)} getOptionLabel={(o) => o.label} isOptionEqualToValue={(a, b) => a.value === b.value}
               renderInput={(p) => <TextField {...p} label="รถเข็น" />} />
+            {slotOffer && <FormControlLabel control={<Checkbox size="small" checked={autoSlot} onChange={(e) => setAutoSlot(e.target.checked)} />} label="จัดช่องว่างในห้องเย็นให้รถเข็นอัตโนมัติ (ห้อง 1, 2, 3, 4, 5, 7 ก่อน · ห้อง 8 เป็นตัวเลือกสุดท้าย)" />}
             {clearsTrolley && <FormControlLabel control={<Checkbox size="small" checked={release} onChange={(e) => setRelease(e.target.checked)} />} label="คืนรถเข็นให้ว่าง (ถ้าไม่มีวัตถุดิบอื่นอยู่บนรถเข็นนั้น)" />}
 
             <Alert severity={preview && preview.label !== "-" ? "info" : "warning"} icon={false}>
