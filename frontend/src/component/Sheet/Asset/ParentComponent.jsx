@@ -54,6 +54,7 @@ import PackFlows from "../../Pack/ManageRawmat/Asset/flow/PackFlows";
 import TrolleyFlows from "../../ColdStorage/RoomTableSupervisor/Asset/flow/TrolleyFlows";
 import CheckoutFlow from "../../ColdStorage/RoomTableSupervisor/Asset/flow/CheckoutFlow";
 import LargeFlows from "../../ColdStorages/RoomMonitor/Asset/flow/LargeFlows";
+import { useColdScanGate, ColdScanModeSwitch } from "../../ColdStorage/RoomTableSupervisor/Asset/flow/ColdScanGate";
 import PackMoreFlows from "./pack/PackMoreFlows";
 import { BatchCartDialog, BatchDeleteDialog, BatchEditPlanDialog } from "./pack/PackBatchDialogs";
 import GatherSelected from "./cold/GatherSelected";
@@ -147,6 +148,8 @@ const WeightInput = ({ value, disabled, onChange }) => {
 
 const ParentComponent = ({ role, view = "work" }) => {
   const [data, setData] = useState({ hus: [], mappings: [] });
+  // cold room รับเข้า / ส่งออก: in the "สแกน QR" mode of the account the QR of the trolley or of a slip on it has to be scanned first
+  const { gate: coldGate, dialog: coldScanDialog, mode: coldMode, changeMode: changeColdMode } = useColdScanGate(data.mappings);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [range, setRange] = useState(defaultRange); // the range that is loaded (and refreshed every minute)
@@ -408,7 +411,7 @@ const ParentComponent = ({ role, view = "work" }) => {
     // cs2 (/ColdStorages): "รอห้องเย็นรับเข้า" has only one button, รับเข้า
     if (role === "cs2" && stLabel === "รอห้องเย็นรับเข้า") {
       // every row of this status can be checked in (whatever dest says): the dialog shows the rooms (cs_id 10 - 46) and the slot layout of the room picked
-      if (r.__kind === "map" && !r.cs_id && r.tro_id) out.push({ col: "t_cs2", key: "in", label: "รับเข้า", color: "#E65100", run: () => largeRef.current?.checkin(r) });
+      if (r.__kind === "map" && !r.cs_id && r.tro_id) out.push({ col: "t_cs2", key: "in", label: "รับเข้า", color: "#E65100", run: () => coldGate(r, () => largeRef.current?.checkin(r), "รับเข้า") });
       else if (r.__kind === "map" && !r.cs_id) out.push({ col: "t_cs2", key: "in", label: "รับเข้า", color: "#E65100", ok: false, title: "ยังไม่ได้อยู่บนรถเข็น — ต้องใส่รถเข็นก่อนจึงรับเข้าห้องเย็นได้", run: () => {} });
       return out;
     }
@@ -478,10 +481,10 @@ const ParentComponent = ({ role, view = "work" }) => {
     }
     const st = String(r.rm_status || "");
     if (role === "cs1") {
-      if (!r.cs_id && r.tro_id && CS1_DEST.includes(r.dest)) out.push({ col: "t_cs1", key: "in", label: "รับเข้า", color: "#E65100", run: () => trolleyRef.current?.checkin(r) });
+      if (!r.cs_id && r.tro_id && CS1_DEST.includes(r.dest)) out.push({ col: "t_cs1", key: "in", label: "รับเข้า", color: "#E65100", run: () => coldGate(r, () => trolleyRef.current?.checkin(r), "รับเข้า") });
       if (r.cs_id && r.cs_id < 10) {
         out.push({ col: "t_cs1", key: "move", label: "ย้ายช่อง", color: "#0F3FC4", run: () => trolleyRef.current?.move(r) });
-        out.push({ col: "t_cs1", key: "out", label: "ส่งออก", color: "#2E7D32", run: () => checkoutRef.current?.open(r) });
+        out.push({ col: "t_cs1", key: "out", label: "ส่งออก", color: "#2E7D32", run: () => coldGate(r, () => checkoutRef.current?.open(r), "ส่งออก") });
       }
     }
     // "อยู่ในห้องเย็น" (v1) / "อยู่ในห้องเย็นใหญ่" (v2): the slip of the whole trolley (every material on it, like the Check Out slip, but no exit time)
@@ -493,8 +496,8 @@ const ParentComponent = ({ role, view = "work" }) => {
       out.push({ col: "t_bar", key: "qc-check", label: "QC Check", color: "#B45309", title: "เลือกหรือเพิ่มสาเหตุ QC Check ของรายการนี้", run: () => setQcCheck({ row: r, seq: Date.now() }) });
     }
     if (role === "cs2") {
-      if (!r.cs_id && r.tro_id && CS2_DEST.includes(r.dest)) out.push({ col: "t_cs2", key: "in", label: "รับเข้า", color: "#E65100", run: () => largeRef.current?.checkin(r) });
-      if (r.cs_id && r.cs_id >= 10 && r.dest === "ในห้องเย็นใหญ่") out.push({ col: "t_cs2", key: "out", label: "ส่งออก", color: "#2E7D32", run: () => largeRef.current?.checkout(r) });
+      if (!r.cs_id && r.tro_id && CS2_DEST.includes(r.dest)) out.push({ col: "t_cs2", key: "in", label: "รับเข้า", color: "#E65100", run: () => coldGate(r, () => largeRef.current?.checkin(r), "รับเข้า") });
+      if (r.cs_id && r.cs_id >= 10 && r.dest === "ในห้องเย็นใหญ่") out.push({ col: "t_cs2", key: "out", label: "ส่งออก", color: "#2E7D32", run: () => coldGate(r, () => largeRef.current?.checkout(r), "ส่งออก") });
     }
     const stage = r.__stage;
     if (role === "qc" || role === "pack" || role === "prep") {
@@ -511,7 +514,7 @@ const ParentComponent = ({ role, view = "work" }) => {
       if (r.tro_id && (CHECKIN_DEST.includes(r.dest) || stLabel === "รอCheckin")) out.push({ col: "t_checkin", key: "checkin", label: "Check In", color: "#6A1B9A", run: () => moreRef.current?.checkin(r, allRowsRef.current) });
     }
     return out;
-  }, [role, hu, weights, selected, openPlanCart]);
+  }, [role, hu, weights, selected, openPlanCart, coldGate]);
   // ctx must keep the same identity, otherwise every row of the grid renders again at each click: the grid reads the latest tools() through a ref
   const toolsRef = useRef(tools);
   toolsRef.current = tools;
@@ -716,6 +719,7 @@ const ParentComponent = ({ role, view = "work" }) => {
           )}
         </>
       )}
+      {(role === "cs1" || role === "cs2") && <ColdScanModeSwitch mode={coldMode} onChange={changeColdMode} />}
       {role === "cs2" && ["start", "end", "dispatch"].map((k) => (
         <Button key={k} variant="contained" size="small" startIcon={<QrCodeScannerIcon />} onClick={() => hu.openScan(k)} sx={{ bgcolor: STAMP_COLOR[k], "&:hover": { bgcolor: STAMP_COLOR[k], filter: "brightness(.9)" } }}>
           สแกน {{ start: "เริ่มละลาย", end: "ละลายเสร็จ", dispatch: "จ่ายลงไลน์" }[k]}
@@ -827,6 +831,7 @@ const ParentComponent = ({ role, view = "work" }) => {
       <TrolleyFlows ref={trolleyRef} rows={data.mappings} onDone={reload} />
       <CheckoutFlow ref={checkoutRef} onDone={reload} fifo />
       <LargeFlows ref={largeRef} onDone={reload} />
+      {coldScanDialog}
       {batch?.kind === "cart" && <BatchCartDialog rows={batch.rows} weights={weights} onClose={closeBatch} onDone={reload} />}
       {batch?.kind === "edit" && <BatchEditPlanDialog rows={batch.rows} onClose={closeBatch} onDone={reload} />}
       {batch?.kind === "delete" && <BatchDeleteDialog rows={batch.rows} onClose={closeBatch} onDone={reload} />}

@@ -5,6 +5,7 @@ axios.defaults.withCredentials = true;
 import ModalEditPD from './ModalEditPD';
 import ModalDelete from './ModalDelete';
 import LargeFlows from './flow/LargeFlows';
+import { useColdScanGate } from '../../../ColdStorage/RoomTableSupervisor/Asset/flow/ColdScanGate';
 const API_URL = import.meta.env.VITE_API_URL;
 
 const DEST_RECEIVED = 'ในห้องเย็นใหญ่';
@@ -128,6 +129,8 @@ const ParentComponent = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [pendingError, setPendingError] = useState(false);
   const flowsRef = useRef(null);
+  // รับเข้า / ส่งออก: in the "สแกน QR" mode of the account (switch on the Sheet page) the QR of the trolley or of a slip on it has to be scanned first
+  const { gate: coldGate, dialog: coldScanDialog } = useColdScanGate(tableData);
 
   // 2. filter diff ระหว่าง 2 ฟิลด์วันที่ vs threshold
   const [field1, setField1] = useState('');
@@ -415,8 +418,8 @@ const ParentComponent = () => {
           handleOpenDeleteModal={handleOpenDeleteModal}
           data={filteredData}
           handleRowClick={handleRowClick}
-          onCheckin={(row) => flowsRef.current?.checkin(row)}
-          onCheckout={(row) => flowsRef.current?.checkout(row)}
+          onCheckin={(row) => coldGate(row, () => flowsRef.current?.checkin(row), 'รับเข้า')}
+          onCheckout={(row) => coldGate(row, () => flowsRef.current?.checkout(row), 'ส่งออก')}
           onMoveRoom={(row) => flowsRef.current?.moveRoom(row)}
         />
       )}
@@ -428,6 +431,7 @@ const ParentComponent = () => {
       )}
 
       <LargeFlows ref={flowsRef} onDone={fetchData} />
+      {coldScanDialog}
 
       {dataForEditModal && (
         <ModalEditPD
