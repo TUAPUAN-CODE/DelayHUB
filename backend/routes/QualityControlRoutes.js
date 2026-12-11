@@ -7,6 +7,30 @@ module.exports = (io) => {
 	const sql = require("mssql");
 	const router = express.Router();
 
+	// ประวัติการพิมพ์สลีป (หน้า ประวัติการตรวจ) — ตารางเดียวกับ migrations/auto/015_qc_print_log.sql
+	const ENSURE_PRINT_LOG_SQL = `
+		IF OBJECT_ID(N'dbo.QcPrintLog', N'U') IS NULL
+		BEGIN
+			CREATE TABLE dbo.QcPrintLog (
+				log_id     INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_QcPrintLog PRIMARY KEY,
+				mapping_id INT           NOT NULL,
+				printed_by NVARCHAR(100) NULL,
+				printed_at DATETIME      NOT NULL CONSTRAINT DF_QcPrintLog_printed_at DEFAULT (GETDATE())
+			);
+			CREATE INDEX IX_QcPrintLog_mapping ON dbo.QcPrintLog (mapping_id, printed_at);
+		END`;
+	let printLogEnsured = null;
+	const ensurePrintLog = (pool) => {
+		if (!printLogEnsured) {
+			printLogEnsured = pool.request().query(ENSURE_PRINT_LOG_SQL).catch((err) => {
+				if (err && (err.number === 2714 || err.number === 1913 || /already/i.test(err.message || ""))) return null; // อีก worker สร้างพร้อมกัน
+				printLogEnsured = null;
+				throw err;
+			});
+		}
+		return printLogEnsured;
+	};
+
 	router.get("/qc/main/fetchRMForProd", async (req, res) => {
 		try {
 			const { rm_type_ids } = req.query;
@@ -1163,6 +1187,29 @@ ORDER BY MAX(htr.cooked_date) DESC;
 				return item;
 			});
 
+			// เวลาที่พิมพ์สลีปของแต่ละรายการ (เก่า → ใหม่) — ตารางยังไม่มี = ยังไม่เคยพิมพ์ ไม่ให้หน้าประวัติล้ม
+			const printTimes = new Map();
+			const mappingIds = [...new Set(formattedData.map((r) => r.mapping_id).filter((v) => Number.isInteger(v)))];
+			if (mappingIds.length) {
+				try {
+					const logRes = await pool.request()
+						.input("ids", sql.NVarChar(sql.MAX), JSON.stringify(mappingIds))
+						.query(`
+							SELECT pl.mapping_id, FORMAT(pl.printed_at, 'yyyy-MM-dd HH:mm:ss') AS printed_at
+							FROM QcPrintLog pl
+							WHERE pl.mapping_id IN (SELECT CAST(j.[value] AS INT) FROM OPENJSON(@ids) j)
+							ORDER BY pl.mapping_id, pl.printed_at, pl.log_id
+						`);
+					for (const row of logRes.recordset) {
+						if (!printTimes.has(row.mapping_id)) printTimes.set(row.mapping_id, []);
+						printTimes.get(row.mapping_id).push(row.printed_at);
+					}
+				} catch (logErr) {
+					if (logErr && logErr.number !== 208) console.error("[Route /qc/History/ByDate] print log error:", logErr);
+				}
+			}
+			formattedData.forEach((r) => { r.print_times = printTimes.get(r.mapping_id) || []; });
+
 			console.log('Sending response with', formattedData.length, 'records');
 			res.json({ success: true, data: formattedData, total: formattedData.length });
 
@@ -1173,6 +1220,30 @@ ORDER BY MAX(htr.cooked_date) DESC;
 	});
 
 
+
+	// บันทึกการพิมพ์สลีปจากหน้า ประวัติการตรวจ 1 ครั้ง → คืนเวลาที่บันทึก (เวลาเซิร์ฟเวอร์)
+	router.post("/qc/History/print-log", async (req, res) => {
+		try {
+			const mappingId = Number.parseInt(req.body && req.body.mapping_id, 10);
+			if (!Number.isInteger(mappingId) || mappingId <= 0) {
+				return res.status(400).json({ success: false, error: "กรุณาระบุ mapping_id" });
+			}
+			const pool = await connectToDatabase();
+			if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
+			await ensurePrintLog(pool);
+			const result = await pool.request()
+				.input("mapping_id", sql.Int, mappingId)
+				.input("printed_by", sql.NVarChar(100), (req.user && (req.user.username || req.user.name)) || null)
+				.query(`
+					INSERT INTO QcPrintLog (mapping_id, printed_by) VALUES (@mapping_id, @printed_by);
+					SELECT FORMAT(printed_at, 'yyyy-MM-dd HH:mm:ss') AS printed_at FROM QcPrintLog WHERE log_id = SCOPE_IDENTITY();
+				`);
+			res.status(201).json({ success: true, data: result.recordset, message: "บันทึกการพิมพ์สำเร็จ" });
+		} catch (err) {
+			console.error("[Route /qc/History/print-log] Error:", err);
+			res.status(500).json({ success: false, error: err.message });
+		}
+	});
 
 	router.put("/update-destination", async (req, res) => {
 		try {
