@@ -71,7 +71,8 @@ const calculateMinutesDifference = (startDate, endDate) => {
   const start = new Date(startDate);
   const end = new Date(endDate);
   if (isNaN(start.getTime()) || isNaN(end.getTime())) return null;
-  const diffInMinutes = (end - start) / (1000 * 60);
+  // ตัดวินาทีของทั้งสองเวลาทิ้งก่อน (ปัดลงเป็นนาทีเต็ม) แล้วค่อยลบ: 10:00:45 → 11:36:30 = 10:00 → 11:36 = 96 นาที
+  const diffInMinutes = Math.floor(end.getTime() / 60000) - Math.floor(start.getTime() / 60000);
   return diffInMinutes >= 0 ? diffInMinutes : null;
 };
 
