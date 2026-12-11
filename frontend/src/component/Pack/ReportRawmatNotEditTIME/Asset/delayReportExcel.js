@@ -69,6 +69,44 @@ const lineOf = (row) => {
   };
 };
 
+
+/**
+ * ช่องข้อมูล (แถว 11–27) ให้ใช้ตัวอักษรปกติเหมือนกันทั้งตาราง: แบบฟอร์มเดิมตั้งบางคอลัมน์ (เวลา / ดีเลย์) เป็นตัวหนา-เอียง
+ * → สร้าง style ใหม่ที่เหมือนเดิมทุกอย่าง (เส้น รูปแบบตัวเลข การจัดวาง) แต่ใช้ฟอนต์ของคอลัมน์ที่เป็นตัวปกติ
+ */
+const normalizeDataFonts = (sheetXml, stylesXml) => {
+  const fontsBlock = stylesXml.match(/<fonts[^>]*>([\s\S]*?)<\/fonts>/);
+  const xfsMatch = stylesXml.match(/(<cellXfs[^>]*>)([\s\S]*?)(<\/cellXfs>)/);
+  if (!fontsBlock || !xfsMatch) return { sheetXml, stylesXml };
+  const fonts = fontsBlock[1].match(/<font>[\s\S]*?<\/font>|<font\/>/g) || [];
+  const xfs = xfsMatch[2].match(/<xf [^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g) || [];
+  const fontOf = (xf) => Number((xf.match(/fontId="(\d+)"/) || [])[1]);
+  const styleOf = (ref) => { const m = sheetXml.match(new RegExp(`<c r="${ref}"[^>]*?\\ss="(\\d+)"`)); return m ? Number(m[1]) : null; };
+  const baseStyle = styleOf(`V${FIRST_ROW}`);
+  if (baseStyle === null || !xfs[baseStyle]) return { sheetXml, stylesXml };
+  const normalFont = fontOf(xfs[baseStyle]);
+  const isStyled = (fid) => /<b\/>|<i\/>|<b val="1"\/>|<i val="1"\/>/.test(fonts[fid] || '');
+  const added = []; const mapped = {};
+  const newStyle = (sid) => {
+    if (mapped[sid] !== undefined) return mapped[sid];
+    const xf = xfs[sid];
+    if (!xf || !isStyled(fontOf(xf))) { mapped[sid] = sid; return sid; }
+    added.push(xf.replace(/fontId="\d+"/, `fontId="${normalFont}"`));
+    mapped[sid] = xfs.length + added.length - 1;
+    return mapped[sid];
+  };
+  const out = sheetXml.replace(/<c r="([A-Z]+)(\d+)"([^>]*?)\ss="(\d+)"/g, (all, col, row, mid, sid) => {
+    const r = Number(row);
+    if (r < FIRST_ROW || r >= FIRST_ROW + ROWS_PER_PAGE) return all;
+    const ns = newStyle(Number(sid));
+    return ns === Number(sid) ? all : `<c r="${col}${row}"${mid} s="${ns}"`;
+  });
+  if (!added.length) return { sheetXml, stylesXml };
+  const count = xfs.length + added.length;
+  const newStyles = stylesXml.replace(xfsMatch[0], `${xfsMatch[1].replace(/count="\d+"/, `count="${count}"`)}${xfsMatch[2]}${added.join('')}${xfsMatch[3]}`);
+  return { sheetXml: out, stylesXml: newStyles };
+};
+
 const fillSheet = (xml, rows, meta, page, pages) => {
   let s = xml;
   s = setCell(s, 'A4', `Date: ${meta.exportDate || '................'}   Shift: ${meta.exportShift || '........'}   Line: ${meta.exportLine || '................'}`);
@@ -97,7 +135,9 @@ export const exportDelayReportExcel = async (rows, meta = {}) => {
   const write = (p, t) => { files[p] = strToU8(t); };
 
   const pages = Math.max(1, Math.ceil(rows.length / ROWS_PER_PAGE));
-  const baseSheet = read('xl/worksheets/sheet1.xml');
+  const normalized = normalizeDataFonts(read('xl/worksheets/sheet1.xml'), read('xl/styles.xml'));
+  write('xl/styles.xml', normalized.stylesXml);
+  const baseSheet = normalized.sheetXml;
   const baseSheetRels = read('xl/worksheets/_rels/sheet1.xml.rels');
   const baseDrawing = files['xl/drawings/drawing1.xml'];
   const baseDrawingRels = files['xl/drawings/_rels/drawing1.xml.rels'];
