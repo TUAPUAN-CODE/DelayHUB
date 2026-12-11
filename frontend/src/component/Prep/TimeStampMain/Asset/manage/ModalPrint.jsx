@@ -4,6 +4,7 @@ import { Box, Button, Typography, Dialog } from '@mui/material';
 import PrintIcon from "@mui/icons-material/Print";
 import CancelIcon from "@mui/icons-material/CancelOutlined";
 import { RemarkCsLine } from "../../../../Layout/RemarkCs";
+import { logSlipPrint } from "../../../../../services/slipPrintLog";
 
 const ModalPrint = ({ open, onClose, rowData }) => {
   useEffect(() => {
@@ -85,6 +86,8 @@ const ModalPrint = ({ open, onClose, rowData }) => {
   }, [onClose]);
 
   const handlePrint = () => {
+    // สลีป "รอกลับมาเตรียม" (ไม่ผ่าน QC) อยู่ในหน้า ประวัติการตรวจ ด้วย: บันทึกเวลาพิมพ์ไว้แสดงที่นั่น
+    if (rowData?.deliveryType === "รอกลับมาเตรียม") logSlipPrint(rowData?.mapping_id);
     window.print();
   };
 
