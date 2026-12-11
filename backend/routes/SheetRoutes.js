@@ -821,10 +821,11 @@ router.put("/sheet/global-settings", async (req, res) => {
 
 // ── วิธีรับเข้า / ส่งออกห้องเย็นของทั้งระบบ: "button" = แบบเดิม (กดปุ่มได้เลย) · "scan" = ต้องสแกน QR รถเข็นหรือสลีปก่อน ──
 // เก็บใน SheetUserPrefs แถว user_id = 0, sheet_key = 'cold-checkin-mode' · อ่านได้ทุกคน (หน้าห้องเย็นอ่านทุกครั้งที่กดรับเข้า/ส่งออก)
-// เปลี่ยนได้เฉพาะรหัสพนักงานใน COLD_CHECKIN_MODE_USERS ของ .env (คั่นด้วย ,) ไม่ตั้ง = 6760011 (Supervisor) — server ตรวจจาก token
+// เปลี่ยนได้: ทุกบัญชีที่มี Role Supervisor (wp_id 6) + รหัสพนักงานใน COLD_CHECKIN_MODE_USERS ของ .env (คั่นด้วย ,) ไม่ตั้ง = 6760011 — server ตรวจจาก token
 const COLD_MODE_KEY = "cold-checkin-mode";
 const coldModeAdmins = () => String(process.env.COLD_CHECKIN_MODE_USERS || "6760011").split(",").map((v) => parseInt(v.trim(), 10)).filter(Number.isInteger);
-const canChangeColdMode = (req) => !!(req.user && coldModeAdmins().includes(Number(req.user.user_id)));
+const COLD_MODE_ROLES = [6]; // Supervisor
+const canChangeColdMode = (req) => !!(req.user && !req.user.service && (coldModeAdmins().includes(Number(req.user.user_id)) || (req.user.roles || []).some((r) => COLD_MODE_ROLES.includes(Number(r)))));
 
 router.get("/sheet/cold-checkin-mode", async (req, res) => {
   try {

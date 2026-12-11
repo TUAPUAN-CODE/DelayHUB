@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import Header from "../../../Layout/Header";
 import Buttom from "../../../Layout/Buttom";
 import MainRawmat from "./Asset/MainRawmat";
+import { ColdScanModeSwitch } from "../../../ColdStorage/RoomTableSupervisor/Asset/flow/ColdScanGate";
 
 const RawmatTable = () => {
   return (
@@ -11,6 +12,8 @@ const RawmatTable = () => {
     >
       <main className="max-w-8xl mx-auto py-1 px-1 lg:px-8">
         <Header title="Raw Material Managemant | ตารางจัดการวัตถุดิบ" />
+        {/* วิธีรับเข้า/ส่งออกห้องเย็นของทั้งระบบ (หน้าแรกของ Supervisor) — แสดงเฉพาะบัญชีที่ server อนุญาต */}
+        <ColdScanModeSwitch />
       </main>
       <main className="max-w-8xl mx-auto py-1 px-1 lg:px-8">
         <MainRawmat />

@@ -11,7 +11,7 @@ const API_URL = import.meta.env.VITE_API_URL;
  * Cold room check-in / check-out "by QR": before รับเข้า / ส่งออก of a trolley, the QR of the trolley (its number)
  * or of a slip of a material on it has to be scanned. One mode for the whole system, kept on the server (GET/PUT /api/sheet/cold-checkin-mode):
  *   "button" = old way (press the button, nothing to scan) · "scan" = the scan is required, the old way is not offered.
- * Only the accounts the server allows (COLD_CHECKIN_MODE_USERS, default the Supervisor 6760011) see the switch (Supervisor › รถเข็น pages).
+ * Only the accounts the server allows (Role Supervisor, and COLD_CHECKIN_MODE_USERS — default 6760011) see the switch: Supervisor first page (ตารางวัตถุดิบ) and › รถเข็น pages.
  */
 let lastMode = "button"; // last mode read from the server: used when the server cannot be reached at the click
 
