@@ -2036,8 +2036,8 @@ JOIN Mat m
 ON rmm.mapping_id = m.mapping_id
 
 WHERE
-    rmm.dest = 'ห้องเย็น'
-    AND rmm.stay_place = 'เข้าห้องเย็น'
+    -- with tro_id (slip of a trolley): every material standing on that trolley, whatever its dest / stay_place (a second item may not carry the same status)
+    ((rmm.dest = 'ห้องเย็น' AND rmm.stay_place = 'เข้าห้องเย็น') OR @tro_id IS NOT NULL)
     AND rmm.tro_id IS NOT NULL
     AND (@tro_id IS NULL OR rmm.tro_id = @tro_id)
 	
