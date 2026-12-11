@@ -3,7 +3,7 @@
 // Pages join the room "sheetRoom"; the Redis adapter carries the event across the PM2 cluster workers. Many writes in a short time become ONE event.
 const { invalidateSheetCache } = require("./lib/sheetCache");
 const WRITE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-const IGNORE = [/^\/api\/sheet\/prefs/, /^\/api\/login/, /^\/api\/user\/roles/];
+const IGNORE = [/^\/api\/sheet\/prefs/, /^\/api\/login/, /^\/api\/user\/roles/, /^\/api\/sheet\/qc-check/]; // qc-check changes no column of the Sheet
 const DEBOUNCE_MS = 400;
 
 module.exports = (app, io) => {

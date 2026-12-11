@@ -1,10 +1,11 @@
-// ส่งข้อมูลให้ระบบอื่นภายในบริษัท (อ่านอย่างเดียว) — ตอนนี้: DocHUB ดึงรายงาน Delay F3PFPF67 วันละครั้ง (05:00)
+// ส่งข้อมูลให้ระบบอื่นภายในบริษัท (อ่านอย่างเดียว) — ตอนนี้: DocHUB ดึงรายงาน Delay F3PFPF67 วันละครั้ง (05:00) และรายการ QC Check ในห้องเย็น
 //   GET /api/export/f3pfpf67?days=3                 แถวที่บรรจุเสร็จใน 3 วันล่าสุด (นับวันที่บรรจุเสร็จ รวมวันนี้)
 //   GET /api/export/f3pfpf67?date_from=&date_to=    ช่วงวันที่ (yyyy-mm-dd, ไม่เกิน 62 วัน)
 //   GET /api/export/f3pfpf67/template.xlsx           ไฟล์ต้นฉบับแบบฟอร์ม Excel F3PFPV04 (ให้ DocHUB ออก Excel แบบเดียวกับ DelayHUB)
 //   GET /api/export/mapping/:mapping_id              ข้อมูลของรายการ (mapping) หนึ่งรายการ ตาม mapping_id ใน QR สลีป: code / doc_no / rmit_date / mat / mat_2x / batch / batch_2x
 //                                                    (DocHUB ใบตรวจ Metal Detector F3QCPF06 สแกน QR แล้วเติมช่อง Code · วัตถุดิบ · วัตถุดิบ 2X · Batch · Batch 2X;
 //                                                     DocHUB Bone F3QCPF51 ใช้ doc_no ใส่ช่อง Code และเวลาของ rmit_date ใส่ช่องรอบอบ) — อ่านอย่างเดียว
+//   GET /api/export/cold-qc?days=62 | date_from=&date_to=   รายการ QC Check (สาเหตุ Delay) ของวัตถุดิบในห้องเย็น + ห้อง + DCS (ชม.) — แดชบอร์ด Delay Cold Storage (lib/coldQcExport.js)
 // ไม่ใช้ token ของผู้ใช้: ต้องส่ง header x-export-key = EXPORT_API_KEY ใน .env (ไม่ตั้ง = ปิด API นี้) — อยู่ใน PUBLIC_ROUTES ของ lib/authMiddleware.js
 const express = require("express");
 const crypto = require("crypto");
@@ -15,6 +16,8 @@ const { connectToDatabase } = require("../database/db");
 const { ensureFlowColumns } = require("../lib/flowDelay");
 const { buildMappingQuery } = require("./SheetRoutes");
 const { toFormLines } = require("../lib/delayExport");
+const { ensureColdQcTables } = require("../lib/coldQcCheck");
+const { fetchColdQc } = require("../lib/coldQcExport");
 
 const router = express.Router();
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -39,19 +42,42 @@ const ymdLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
 const memo = new Map();
 const MEMO_MS = 5 * 60 * 1000;
 
+// date_from + date_to, หรือ days ล่าสุด (รวมวันนี้) — ไม่เกิน 62 วัน; ผิดเงื่อนไข = ตอบ 400 แล้วคืน null
+const dateRange = (req, res, defaultDays) => {
+  let dateFrom; let dateTo;
+  if (DATE_RE.test(req.query.date_from || "") && DATE_RE.test(req.query.date_to || "")) {
+    dateFrom = req.query.date_from; dateTo = req.query.date_to;
+  } else {
+    const days = Math.min(Math.max(parseInt(req.query.days, 10) || defaultDays, 1), 62);
+    const now = new Date();
+    dateTo = ymdLocal(now);
+    dateFrom = ymdLocal(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1)));
+  }
+  if (dateFrom > dateTo) { res.status(400).json({ success: false, error: "date_from must not be after date_to" }); return null; }
+  if ((new Date(dateTo) - new Date(dateFrom)) / 86400000 > 62) { res.status(400).json({ success: false, error: "range is limited to 62 days" }); return null; }
+  return { dateFrom, dateTo };
+};
+
+router.get("/export/cold-qc", guard, async (req, res) => {
+  try {
+    const range = dateRange(req, res, 62);
+    if (!range) return;
+    const pool = await connectToDatabase();
+    if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
+    await ensureColdQcTables(pool);
+    const rows = await fetchColdQc(pool, range.dateFrom, range.dateTo);
+    res.json({ success: true, generated_at: new Date().toISOString(), date_from: range.dateFrom, date_to: range.dateTo, count: rows.length, rows });
+  } catch (err) {
+    console.error("❌ [Route /export/cold-qc] Error:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.get("/export/f3pfpf67", guard, async (req, res) => {
   try {
-    let dateFrom; let dateTo;
-    if (DATE_RE.test(req.query.date_from || "") && DATE_RE.test(req.query.date_to || "")) {
-      dateFrom = req.query.date_from; dateTo = req.query.date_to;
-    } else {
-      const days = Math.min(Math.max(parseInt(req.query.days, 10) || 3, 1), 62);
-      const now = new Date();
-      dateTo = ymdLocal(now);
-      dateFrom = ymdLocal(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1)));
-    }
-    if (dateFrom > dateTo) return res.status(400).json({ success: false, error: "date_from must not be after date_to" });
-    if ((new Date(dateTo) - new Date(dateFrom)) / 86400000 > 62) return res.status(400).json({ success: false, error: "range is limited to 62 days" });
+    const range = dateRange(req, res, 3);
+    if (!range) return;
+    const { dateFrom, dateTo } = range;
 
     const key = `${dateFrom}|${dateTo}`;
     const hit = memo.get(key);

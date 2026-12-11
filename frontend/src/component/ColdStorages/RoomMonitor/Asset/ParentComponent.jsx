@@ -417,6 +417,7 @@ const ParentComponent = () => {
           handleRowClick={handleRowClick}
           onCheckin={(row) => flowsRef.current?.checkin(row)}
           onCheckout={(row) => flowsRef.current?.checkout(row)}
+          onMoveRoom={(row) => flowsRef.current?.moveRoom(row)}
         />
       )}
 

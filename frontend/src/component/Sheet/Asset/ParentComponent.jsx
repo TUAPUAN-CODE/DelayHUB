@@ -59,6 +59,7 @@ import { BatchCartDialog, BatchDeleteDialog, BatchEditPlanDialog } from "./pack/
 import GatherSelected from "./cold/GatherSelected";
 import ColdSlipPrint from "./cold/ColdSlipPrint";
 import ColdEditDialog from "./cold/ColdEditDialog";
+import QcCheckDialog from "./cold/QcCheckDialog";
 import FlowStageDialog from "./cold/FlowStageDialog";
 import FlowSlip from "./cold/FlowSlip";
 import { isFlowGroup, flowState, flowReadyForCart, STAGE_BUTTON, stageRoleOk, stageRoleHint } from "./flowStages";
@@ -174,6 +175,7 @@ const ParentComponent = ({ role, view = "work" }) => {
   const [flowSlip, setFlowSlip] = useState(null); // { row, seq }: the label of a Tuna scrap / CK bone plan row (cold/FlowSlip.jsx)
   const [flowStage, setFlowStage] = useState(null); // { row, stage, seq }: a step of the flow of Tuna scrap / CK bone (flowStages.js)
   const [coldEdit, setColdEdit] = useState(null); // { row, seq }: "แก้ไข Code / Line / น้ำหนัก" of a material in a cold room
+  const [qcCheck, setQcCheck] = useState(null); // { row, seq }: "QC Check" (reason) of a material in a cold room
   // "สถานะที่ดู": the statuses this account wants in the table (default: the ones of its own Role); saved per account in the same prefs table as the grid settings
   const statusPrefs = useGridPrefs(`sheet-${role}-statuses`, { visible: defaultStatuses(role), ensure: ENSURE_STATUSES[role] });
   const [statusDlg, setStatusDlg] = useState(false);
@@ -485,6 +487,10 @@ const ParentComponent = ({ role, view = "work" }) => {
     // "อยู่ในห้องเย็น" (v1) / "อยู่ในห้องเย็นใหญ่" (v2): the slip of the whole trolley (every material on it, like the Check Out slip, but no exit time)
     if ((role === "cs1" || role === "cs2") && r.cs_id && r.tro_id && (role === "cs1" ? r.cs_id < 10 : r.cs_id >= 10)) {
       out.push({ col: role === "cs1" ? "t_cs1" : "t_cs2", key: "slip", label: "ปริ้นสลีป", color: "#37474F", title: `ปริ้นสลีปข้อมูลในรถเข็น ${r.tro_id}`, run: () => setSlipTro(r.tro_id) });
+    }
+    // "อยู่ในห้องเย็น": record the QC Check reason of this material (cold/QcCheckDialog.jsx)
+    if (role === "cs1" && stLabel === "อยู่ในห้องเย็น" && r.mapping_id) {
+      out.push({ col: "t_bar", key: "qc-check", label: "QC Check", color: "#B45309", title: "เลือกหรือเพิ่มสาเหตุ QC Check ของรายการนี้", run: () => setQcCheck({ row: r, seq: Date.now() }) });
     }
     if (role === "cs2") {
       if (!r.cs_id && r.tro_id && CS2_DEST.includes(r.dest)) out.push({ col: "t_cs2", key: "in", label: "รับเข้า", color: "#E65100", run: () => largeRef.current?.checkin(r) });
@@ -816,6 +822,7 @@ const ParentComponent = ({ role, view = "work" }) => {
       {flowSlip && <FlowSlip key={flowSlip.seq} row={flowSlip.row} onClose={() => setFlowSlip(null)} />}
       {flowStage && <FlowStageDialog key={flowStage.seq} row={flowStage.row} stage={flowStage.stage} onClose={() => setFlowStage(null)} onSaved={(msg) => { setFlowStage(null); afterCellEdit(msg); }} />}
       {coldEdit && <ColdEditDialog key={coldEdit.seq} row={coldEdit.row} onClose={() => setColdEdit(null)} onSaved={(msg) => { setColdEdit(null); afterCellEdit(msg); }} />}
+      {qcCheck && <QcCheckDialog key={qcCheck.seq} row={qcCheck.row} onClose={() => setQcCheck(null)} onSaved={(msg) => { setQcCheck(null); setToast(msg); }} />}
       {gather && <GatherSelected key={gather.seq} onClose={() => setGather(null)} rows={gather.rows} trolleys={coldTrolleys} role={role} onDone={(n) => { setToast(`จัดชุดเรียบร้อย ${n} รายการ`); setSelected(new Set()); reload(); }} />}
       <TrolleyFlows ref={trolleyRef} rows={data.mappings} onDone={reload} />
       <CheckoutFlow ref={checkoutRef} onDone={reload} fifo />

@@ -31,3 +31,11 @@ DocHUB ดึงแถวที่ **บรรจุเสร็จ** ของ 
 ## ข้อมูลรายการตามสลีป (สำหรับ DocHUB ใบตรวจ F3QCPF06)
 
 `GET /api/export/mapping/:mapping_id` (header `x-export-key` เดียวกัน, อ่านอย่างเดียว) → `{ success, data: { mapping_id, code, mat, mat_name, mat_2x, batch, batch_2x } }` · `code` = โค้ดสินค้าของแผน (Production.code) · `batch` = Batch ตั้งต้น · `batch_2x` = Batch 2X · ไม่พบ → 404 · DocHUB เรียกตอนผู้ตรวจสแกน QR สลีป (ช่อง 4 ของ QR = mapping_id)
+
+## QC Check ในห้องเย็น (แดชบอร์ด "Delay Cold Storage" ของ DocHUB)
+
+`GET /api/export/cold-qc?days=62` (หรือ `date_from` / `date_to`, ไม่เกิน 62 วัน · header `x-export-key` เดียวกัน · อ่านอย่างเดียว) — 1 แถวต่อ 1 รายการที่กด QC Check (`lib/coldQcExport.js`) · DocHUB ดึงทุก 10 นาที
+
+แต่ละแถว: `qc_check_id` (คีย์) · `check_date` · `checked_at` · `room` (ห้องที่รถเข็นจอดตอนกดบันทึก) · `mat` · `mat_name` · `code` (doc_no) · `line` · `reason` ·
+`dcs_h` (ชั่วโมงที่อยู่ในห้องเย็นรวมทุกรอบ สูตรเดียวกับ DBS2; ยังไม่ออก = นับถึงตอนที่ดึง) · `std_h` (มาตรฐานของกลุ่มวัตถุดิบ) · `over_h` (เกินมาตรฐาน) ·
+`cold_status` · `record_status` (`ปกติ` / `ลบแล้ว` — ส่งรายการที่ลบมาด้วยเพื่อให้ DocHUB ซ่อน) · `batch` · `weight` · `tro_id` · `recorded_by` · `mapping_id`
