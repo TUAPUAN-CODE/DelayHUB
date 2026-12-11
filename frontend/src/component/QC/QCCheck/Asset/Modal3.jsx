@@ -3,6 +3,7 @@ import React from 'react';
 import { useRef as useSlipRef } from "react";
 import SlipPrintSettings from "../../../Layout/SlipPrintSettings";
 import { printSlip } from "../../../../services/slipPrint";
+import { logSlipPrint } from "../../../../services/slipPrintLog";
 import { QRCodeCanvas } from "qrcode.react";
 import { RemarkCsLine } from "../../../Layout/RemarkCs";
 import { useState, useEffect } from "react";
@@ -182,6 +183,7 @@ const Modal3 = ({ open, onClose, data, onEdit, dataForModal3, coldDates, hasBoth
 	const printPage = async () => {
 		const err = await printSlip(paperRef.current, data?.mapping_id);
 		if (err) alert(`พิมพ์สลิปไม่สำเร็จ: ${err}`);
+		else logSlipPrint(data?.mapping_id); // เวลาพิมพ์ แสดงในหน้า ประวัติการตรวจ
 	};
 
 	const handleDateChange = (e) => {

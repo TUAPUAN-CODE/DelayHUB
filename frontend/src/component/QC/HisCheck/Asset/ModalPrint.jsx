@@ -5,6 +5,7 @@ import PrintIcon from "@mui/icons-material/Print";
 import CancelIcon from "@mui/icons-material/CancelOutlined";
 import { QRCodeCanvas } from "qrcode.react";
 import { RemarkCsLine } from "../../../Layout/RemarkCs";
+import { logSlipPrint } from "../../../../services/slipPrintLog";
 
 
 
@@ -110,6 +111,7 @@ const ModalPrint = ({ open, onClose, rowData }) => {
   }, [onClose]);
 
   const handlePrint = () => {
+    logSlipPrint(rowData?.mapping_id); // เวลาพิมพ์ แสดงในหน้า ประวัติการตรวจ
     window.print();
   };
 

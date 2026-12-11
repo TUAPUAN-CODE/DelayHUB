@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import axios from 'axios';
+import { SLIP_PRINTED_EVENT } from '../../../../services/slipPrintLog';
 import { IconButton, Tooltip, Box } from '@mui/material';
 import PrintIcon from '@mui/icons-material/Print';
 import ModalPrint from './ModalPrint';
@@ -9,7 +9,6 @@ import DataGrid from '../../../Layout/DataGrid/DataGrid';
 import { DEFAULT_EXT } from '../../../Sheet/Asset/ColorSettings';
 import QcDetail from './QcDetail';
 
-const API_URL = import.meta.env.VITE_API_URL;
 const NO_TOOLS = { tools: () => [] };
 const GROUPS = [
   { key: 'info', label: 'ข้อมูลวัตถุดิบ', color: '#1552F0' },
@@ -73,22 +72,15 @@ const QcHisTable = ({ filteredData = [], loading = false }) => {
   const [activeKey, setActiveKey] = useState(null);
   const [printedNow, setPrintedNow] = useState({}); // mapping_id -> times printed on this screen (shown at once, before the list is loaded again)
 
-  // log each print of the open slip (both slips): "beforeprint" fires when the print button (or Ctrl+P) opens the print dialog
-  const printMappingId = printRow ? printRow.mapping_id : null;
+  // every print of a QC / "รอกลับมาเตรียม" slip is logged by the slip itself (services/slipPrintLog.js): show the new time at once
   useEffect(() => {
-    if (printMappingId === null || printMappingId === undefined) return undefined;
-    const logPrint = async () => {
-      try {
-        const res = await axios.post(`${API_URL}/api/qc/History/print-log`, { mapping_id: printMappingId });
-        const at = res.data?.data?.[0]?.printed_at;
-        if (at) setPrintedNow((prev) => ({ ...prev, [printMappingId]: [...(prev[printMappingId] || []), at] }));
-      } catch (err) {
-        console.error('บันทึกเวลาพิมพ์ error:', err);
-      }
+    const onPrinted = (e) => {
+      const { mapping_id: id, printed_at: at } = e.detail || {};
+      if (id && at) setPrintedNow((prev) => ({ ...prev, [id]: [...(prev[id] || []), at] }));
     };
-    window.addEventListener('beforeprint', logPrint);
-    return () => window.removeEventListener('beforeprint', logPrint);
-  }, [printMappingId]);
+    window.addEventListener(SLIP_PRINTED_EVENT, onPrinted);
+    return () => window.removeEventListener(SLIP_PRINTED_EVENT, onPrinted);
+  }, []);
 
   const columns = useMemo(() => [
     ...COLUMNS_BASE,
