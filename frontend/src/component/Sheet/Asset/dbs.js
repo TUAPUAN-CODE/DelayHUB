@@ -172,7 +172,7 @@ const calculateDBS4FromMapped = (mapped, isSpecial = false, row = null) => {
     return formatMinutesToTime(calculateMinutesDifference(mapped._A, mapped._F));
   }
 
-  if (min1 !== null && min3 !== null) return formatMinutesToTime(min1 + min3);
+  if (min1 !== null && min3 !== null) return formatMinutesToTime(Math.floor(min1) + Math.floor(min3));
   if (min1 !== null) return formatMinutesToTime(min1);
   if (min3 !== null) return formatMinutesToTime(min3);
   return '-';
@@ -199,7 +199,7 @@ const calcDBS4Minutes = (mapped, isSpecial, row = null) => {
     return calculateMinutesDifference(mapped._A, mapped._F);
   }
 
-  if (min1 !== null && min3 !== null) return min1 + min3;
+  if (min1 !== null && min3 !== null) return Math.floor(min1) + Math.floor(min3); // รวมจากเลขที่แสดง (นาทีเต็ม) เช่น 2 h 14 m + 1 h 25 m = 3 h 39 m
   if (min1 !== null) return min1;
   if (min3 !== null) return min3;
   return null;
