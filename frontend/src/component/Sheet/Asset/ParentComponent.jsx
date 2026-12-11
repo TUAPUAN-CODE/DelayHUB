@@ -54,7 +54,7 @@ import PackFlows from "../../Pack/ManageRawmat/Asset/flow/PackFlows";
 import TrolleyFlows from "../../ColdStorage/RoomTableSupervisor/Asset/flow/TrolleyFlows";
 import CheckoutFlow from "../../ColdStorage/RoomTableSupervisor/Asset/flow/CheckoutFlow";
 import LargeFlows from "../../ColdStorages/RoomMonitor/Asset/flow/LargeFlows";
-import { useColdScanGate, ColdScanModeSwitch } from "../../ColdStorage/RoomTableSupervisor/Asset/flow/ColdScanGate";
+import { useColdScanGate } from "../../ColdStorage/RoomTableSupervisor/Asset/flow/ColdScanGate";
 import PackMoreFlows from "./pack/PackMoreFlows";
 import { BatchCartDialog, BatchDeleteDialog, BatchEditPlanDialog } from "./pack/PackBatchDialogs";
 import GatherSelected from "./cold/GatherSelected";
@@ -148,8 +148,8 @@ const WeightInput = ({ value, disabled, onChange }) => {
 
 const ParentComponent = ({ role, view = "work" }) => {
   const [data, setData] = useState({ hus: [], mappings: [] });
-  // cold room รับเข้า / ส่งออก: in the "สแกน QR" mode of the account the QR of the trolley or of a slip on it has to be scanned first
-  const { gate: coldGate, dialog: coldScanDialog, mode: coldMode, changeMode: changeColdMode } = useColdScanGate(data.mappings);
+  // cold room รับเข้า / ส่งออก: in the "สแกน QR" mode of the system (set by the Supervisor) the QR of the trolley or of a slip on it has to be scanned first
+  const { gate: coldGate, dialog: coldScanDialog } = useColdScanGate(data.mappings);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [range, setRange] = useState(defaultRange); // the range that is loaded (and refreshed every minute)
@@ -719,7 +719,6 @@ const ParentComponent = ({ role, view = "work" }) => {
           )}
         </>
       )}
-      {(role === "cs1" || role === "cs2") && <ColdScanModeSwitch mode={coldMode} onChange={changeColdMode} />}
       {role === "cs2" && ["start", "end", "dispatch"].map((k) => (
         <Button key={k} variant="contained" size="small" startIcon={<QrCodeScannerIcon />} onClick={() => hu.openScan(k)} sx={{ bgcolor: STAMP_COLOR[k], "&:hover": { bgcolor: STAMP_COLOR[k], filter: "brightness(.9)" } }}>
           สแกน {{ start: "เริ่มละลาย", end: "ละลายเสร็จ", dispatch: "จ่ายลงไลน์" }[k]}

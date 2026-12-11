@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import QrScanner from "qr-scanner";
-import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from "@mui/material";
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import QrCodeScannerIcon from "@mui/icons-material/QrCodeScanner";
 import TouchAppOutlinedIcon from "@mui/icons-material/TouchAppOutlined";
 
@@ -9,40 +9,18 @@ const API_URL = import.meta.env.VITE_API_URL;
 
 /**
  * Cold room check-in / check-out "by QR": before รับเข้า / ส่งออก of a trolley, the QR of the trolley (its number)
- * or of a slip of a material on it has to be scanned. Mode per account, kept in SheetUserPrefs (sheet_key below):
+ * or of a slip of a material on it has to be scanned. One mode for the whole system, kept on the server (GET/PUT /api/sheet/cold-checkin-mode):
  *   "button" = old way (press the button, nothing to scan) · "scan" = the scan is required, the old way is not offered.
- * Only the accounts in SCAN_MODE_USERS see the switch; every other account stays on the old way.
+ * Only the accounts the server allows (COLD_CHECKIN_MODE_USERS of the backend .env — default 6760011) see the switch: Supervisor first page (ตารางวัตถุดิบ) and › รถเข็น pages.
  */
-export const SCAN_MODE_USERS = [6760011];
-const PREFS_KEY = "cold-checkin-mode";
+let lastMode = "button"; // last mode read from the server: used when the server cannot be reached at the click
 
-const myUserId = () => parseInt(localStorage.getItem("user_id"), 10);
-export const canChooseScanMode = () => SCAN_MODE_USERS.includes(myUserId());
-
-// one copy of the mode for the whole page (Sheet + its flows); every hook listens to it
-let modeCache = null; // null = not loaded yet
-let loading = null;
-const listeners = new Set();
-const setModeCache = (m) => { modeCache = m; listeners.forEach((fn) => fn(m)); };
-const loadMode = () => {
-  if (!canChooseScanMode()) { modeCache = "button"; return Promise.resolve("button"); }
-  if (modeCache) return Promise.resolve(modeCache);
-  if (!loading) {
-    loading = axios.get(`${API_URL}/api/sheet/prefs`, { params: { user_id: myUserId(), sheet_key: PREFS_KEY } })
-      .then((res) => {
-        let m = "button";
-        try { m = JSON.parse(res.data?.config || "{}").mode === "scan" ? "scan" : "button"; } catch { m = "button"; }
-        setModeCache(m);
-        return m;
-      })
-      .catch((err) => {
-        console.error("โหลดโหมดเช็กอินห้องเย็น error:", err);
-        loading = null;
-        setModeCache("button");
-        return "button";
-      });
-  }
-  return loading;
+/** { mode, can_change, updated_by, updated_at } from the server */
+export const fetchColdMode = async () => {
+  const res = await axios.get(`${API_URL}/api/sheet/cold-checkin-mode`, { timeout: 4000 });
+  const d = res.data?.data?.[0] || {};
+  lastMode = d.mode === "scan" ? "scan" : "button";
+  return { ...d, mode: lastMode };
 };
 
 /** what a scan is: { tro } (QR of a trolley) or { mapping } (QR of a slip: "mat | batch ... | mapping_id | weight | kg | PFCM") */
@@ -71,37 +49,29 @@ const scanProblem = (scan, row, rows) => {
 };
 
 /**
- * gate(row, action, label): runs action at once in the old mode; in the scan mode opens the scan dialog first and runs action only after
- * a matching QR. rows = every material row the page knows (a slip of another material of the same trolley is accepted too).
+ * gate(row, action, label): reads the mode of the system at each click (a change by the Supervisor counts at once);
+ * old mode: runs action · scan mode: opens the scan dialog first and runs action only after a matching QR.
+ * rows = every material row the page knows (a slip of another material of the same trolley is accepted too).
  */
 export const useColdScanGate = (rows) => {
-  const [mode, setMode] = useState(modeCache || "button");
   const [pending, setPending] = useState(null); // { row, action, label }
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const busyRef = useRef(false);
 
-  useEffect(() => {
-    listeners.add(setMode);
-    loadMode().then(setMode);
-    return () => { listeners.delete(setMode); };
-  }, []);
-
-  const gate = useCallback((row, action, label) => {
-    if ((modeCache || "button") !== "scan") { action(); return; }
-    setPending({ row, action, label });
-  }, []);
-
-  const changeMode = useCallback(async (next) => {
-    if (next !== "scan" && next !== "button") return;
-    const prev = modeCache;
-    setModeCache(next);
+  const gate = useCallback(async (row, action, label) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    let mode = lastMode;
     try {
-      await axios.put(`${API_URL}/api/sheet/prefs`, { user_id: myUserId(), sheet_key: PREFS_KEY, config: JSON.stringify({ mode: next }) });
+      mode = (await fetchColdMode()).mode;
     } catch (err) {
-      console.error("บันทึกโหมดเช็กอินห้องเย็น error:", err);
-      setModeCache(prev || "button");
-      window.alert("บันทึกโหมดเช็กอิน/เช็กเอาต์ไม่สำเร็จ ลองใหม่อีกครั้ง");
+      console.error("อ่านวิธีรับเข้า/ส่งออกห้องเย็น error:", err);
+    } finally {
+      busyRef.current = false;
     }
+    if (mode !== "scan") { action(); return; }
+    setPending({ row, action, label });
   }, []);
 
   const close = useCallback(() => setPending(null), []);
@@ -112,19 +82,49 @@ export const useColdScanGate = (rows) => {
   }, [pending]);
 
   const dialog = pending ? <ColdScanDialog row={pending.row} label={pending.label} rows={rowsRef.current} onCancel={close} onPass={passed} /> : null;
-  return { mode, gate, dialog, changeMode, canChoose: canChooseScanMode() };
+  return { gate, dialog };
 };
 
-/** switch "แบบเดิม | สแกน QR" — shown only to the accounts in SCAN_MODE_USERS */
-export const ColdScanModeSwitch = ({ mode, onChange }) => {
-  if (!canChooseScanMode()) return null;
+/** switch "แบบเดิม | สแกน QR" of the whole system — shown only to the accounts the server allows to change it */
+export const ColdScanModeSwitch = () => {
+  const [state, setState] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    fetchColdMode().then((d) => { if (alive) setState(d); }).catch((err) => console.error("อ่านวิธีรับเข้า/ส่งออกห้องเย็น error:", err));
+    return () => { alive = false; };
+  }, []);
+
+  const change = async (next) => {
+    if (!next || next === state.mode) return;
+    setSaving(true);
+    setError("");
+    try {
+      await axios.put(`${API_URL}/api/sheet/cold-checkin-mode`, { mode: next });
+      setState(await fetchColdMode());
+    } catch (err) {
+      console.error("บันทึกวิธีรับเข้า/ส่งออกห้องเย็น error:", err);
+      setError(err.response?.data?.error || "บันทึกโหมดเช็กอิน/เช็กเอาต์ไม่สำเร็จ ลองใหม่อีกครั้ง");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!state?.can_change) return null;
   return (
-    <Tooltip title="วิธีรับเข้า / ส่งออกห้องเย็น: แบบเดิม = กดปุ่มได้เลย · สแกน QR = ต้องสแกน QR รถเข็นหรือสลีปก่อน" arrow>
-      <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_e, v) => { if (v) onChange(v); }} sx={{ "& .MuiToggleButton-root": { textTransform: "none", py: 0.25, whiteSpace: "nowrap" } }}>
+    <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1.5, px: 2, py: 1, mx: { xs: 0.5, lg: 4 }, my: 1, border: "1px solid #E3E8F2", borderRadius: 2, bgcolor: "#F8FAFF" }}>
+      <Typography variant="body2" sx={{ fontWeight: 700 }}>วิธีรับเข้า / ส่งออกห้องเย็น (ทุกคน):</Typography>
+      <ToggleButtonGroup size="small" exclusive value={state.mode} disabled={saving} onChange={(_e, v) => change(v)} sx={{ "& .MuiToggleButton-root": { textTransform: "none", py: 0.25, whiteSpace: "nowrap" } }}>
         <ToggleButton value="button"><TouchAppOutlinedIcon fontSize="small" sx={{ mr: 0.5 }} />แบบเดิม</ToggleButton>
         <ToggleButton value="scan" color="primary"><QrCodeScannerIcon fontSize="small" sx={{ mr: 0.5 }} />สแกน QR</ToggleButton>
       </ToggleButtonGroup>
-    </Tooltip>
+      <Typography variant="caption" color="text.secondary">
+        {state.mode === "scan" ? "ต้องสแกน QR รถเข็นหรือสลีปก่อนรับเข้า/ส่งออกทุกครั้ง" : "กดรับเข้า/ส่งออกได้เลยเหมือนเดิม"}
+      </Typography>
+      {error && <Alert severity="error" sx={{ py: 0 }}>{error}</Alert>}
+    </Box>
   );
 };
 
