@@ -8,6 +8,7 @@ import SearchPanel from "./Asset/SearchPanel";
 import TracebackDetailView from "./Asset/TracebackDetailView";
 import BatchPairsView from "./Asset/BatchPairsView";
 import CodeFishView from "./Asset/CodeFishView";
+import BatchReportView from "./Asset/BatchReportView";
 import { Segmented, Spinner } from "./Asset/TraceAtoms";
 import { makeForm, defaultSort, traceCodes } from "./Asset/traceForm";
 import { T } from "./Asset/tracebackUI";
@@ -17,12 +18,15 @@ const API_URL = import.meta.env.VITE_API_URL;
 
 // /sup/Traceback — ONE page, ONE search form (SearchPanel): put as many conditions as you like (Batch ตั้งต้น / 2X / Lot, Mat, Code, document, line, dates — all optional),
 // press ค้นหา, and read the result in the view you need (the tabs share the same conditions; a tab searches when it is opened after a new search):
-//   pairs   : Batch ตั้งต้น ↔ Batch 2X (+ the rows that used them)        · fish    : how many fish Batches each product Code used, and which
+//   pairs   : Batch ตั้งต้น ↔ Batch 2X (+ the rows that used them)
+//   report  : the report of the Batches (TB-1, TB-2 … one row per Mat × production day) + its Delay report + the packaging documents, Excel / PDF
+//   fish    : how many fish Batches each product Code used, and which
 //   docs    : the production documents that used the Batch / Lot          · forward : where the Batch / Lot went next (needs a Batch / Lot)
 //   ?doc_no=&code= opens that document's sheet · ?scope=1&code=&batch=&line=… the sheet of a filter · ?code=&type= opens the forward tab with that code
 // (the old pages "จำลองการเรียกคืน" / "รายการกักสินค้า" were already hidden; their code stays in Asset/ — MockRecall.jsx, HoldList.jsx)
 const TABS = [
   { value: "pairs", label: "Batch ตั้งต้น ↔ 2X" },
+  { value: "report", label: "รายงาน Batch" },
   { value: "fish", label: "Code ใช้ปลากี่ Batch" },
   { value: "docs", label: "เอกสารการผลิตที่ใช้" },
   { value: "forward", label: "ปลายทางของ Batch / Lot" },
@@ -49,6 +53,7 @@ const TracebackPage = () => {
   const ran = useRef({});                                                // tab group -> the searchVer it was searched for
   const dashRef = useRef(null);
   const fwdRef = useRef(null);
+  const reportRef = useRef(null);
   const [links, setLinks] = useState({ rows: null, loading: false, error: "", capped: false });
   const [recentTick, setRecentTick] = useState(0);
   const recent = useMemo(() => readRecent().filter((r) => r.kind === "fwd"), [recentTick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -79,6 +84,7 @@ const TracebackPage = () => {
     if (ran.current[group] === searchVer) return;
     ran.current[group] = searchVer;
     if (group === "pairs") fetchLinks();
+    else if (group === "report") reportRef.current?.search();
     else if (group === "docs") dashRef.current?.search();
     else if (group === "forward" && traceCodes(formRef.current).length) fwdRef.current?.search();
   }, [tab, searchVer, fetchLinks]);
@@ -87,7 +93,7 @@ const TracebackPage = () => {
   const onReset = () => {
     setRecord(null); ran.current = {}; setSearchVer(0); setForm(makeForm("backward"));
     setLinks({ rows: null, loading: false, error: "", capped: false });
-    dashRef.current?.reset(); fwdRef.current?.reset();
+    dashRef.current?.reset(); fwdRef.current?.reset(); reportRef.current?.reset();
   };
 
   // a recent search: the code(s) go back into the box and the search runs at once
@@ -132,6 +138,11 @@ const TracebackPage = () => {
               {links.rows && !links.loading && (tab === "pairs" ? <BatchPairsView rows={links.rows} /> : <CodeFishView rows={links.rows} />)}
             </div>
           )}
+
+          <div style={show("report")}>
+            {searchVer === 0 && <div style={{ padding: 18, fontSize: 13, color: T.text2, border: `1px dashed ${T.blueLine}`, borderRadius: 12, textAlign: "center" }}>ใส่ Batch (หลาย Batch ได้) หรือเงื่อนไขอื่น แล้วกดค้นหา</div>}
+            <BatchReportView ref={reportRef} form={form} />
+          </div>
 
           <div style={show("docs")}>
             <ProductionLineDelayDashboard ref={dashRef} onSelect={onSelect} form={form} onRan={() => setRecentTick((n) => n + 1)} />

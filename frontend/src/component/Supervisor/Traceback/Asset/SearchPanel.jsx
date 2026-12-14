@@ -3,7 +3,7 @@ import axios from 'axios';
 import SearchableSelect from './SearchableSelect';
 import { Btn, Spinner } from './TraceAtoms';
 import { T, inputCss } from './tracebackUI';
-import { PACK_STATUS_OPTIONS, BACK_SORT_OPTIONS } from './traceForm';
+import { PACK_STATUS_OPTIONS, BACK_SORT_OPTIONS, splitCodes } from './traceForm';
 
 const API_URL = import.meta.env.VITE_API_URL;
 const lbl = { fontSize: 11.5, fontWeight: 600, color: T.blueDeep, display: 'block', marginBottom: 4 };
@@ -37,6 +37,20 @@ const SearchPanel = ({ form, setForm, onSearch, onReset, loading, recent = [], o
 
   const sortOptions = BACK_SORT_OPTIONS;
   const enter = e => { if (e.key === 'Enter') onSearch(); };
+  // several Batches at once: a list pasted from Excel / a text file comes with line breaks, which a one-line box drops (the codes would run
+  // together) — they become spaces here, at the cursor
+  const onPaste = e => {
+    const text = e.clipboardData?.getData('text') || '';
+    if (!/[\r\n\t]/.test(text)) return;
+    e.preventDefault();
+    const el = e.target;
+    const add = text.replace(/[\r\n\t]+/g, ' ').trim().toUpperCase();
+    const v = form.trace || '';
+    const at = el.selectionStart ?? v.length, end = el.selectionEnd ?? v.length;
+    set('trace', `${v.slice(0, at)}${at > 0 && !/\s$/.test(v.slice(0, at)) ? ' ' : ''}${add} ${v.slice(end)}`.replace(/\s{2,}/g, ' '));
+  };
+  const codes = splitCodes(form.trace);
+  const removeCode = c => set('trace', codes.filter(x => x !== c).join(' '));
 
   return (
     <div className="tb-noprint" style={{ background: T.white, border: `1px solid ${T.line}`, borderRadius: 14, padding: '14px 18px', marginTop: 12 }}>
@@ -44,10 +58,22 @@ const SearchPanel = ({ form, setForm, onSearch, onReset, loading, recent = [], o
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <div style={{ flex: '1 1 320px', minWidth: 240 }}>
           <label style={lbl}>Batch (ตั้งต้น หรือ 2X) / Lot บรรจุภัณฑ์</label>
-          <input value={form.trace} onChange={e => set('trace', e.target.value.toUpperCase())} onKeyDown={enter}
-            placeholder="สแกนหรือพิมพ์ Batch / Lot (หลายรหัสคั่นด้วย , หรือเว้นวรรค) หรือเว้นว่างแล้วใช้เงื่อนไขด้านล่าง"
+          <input value={form.trace} onChange={e => set('trace', e.target.value.toUpperCase())} onKeyDown={enter} onPaste={onPaste}
+            placeholder="สแกน / พิมพ์ / วางหลาย Batch พร้อมกัน (คั่นด้วย , เว้นวรรค หรือขึ้นบรรทัดใหม่) หรือเว้นว่างแล้วใช้เงื่อนไขด้านล่าง"
             aria-label="รหัสรุ่นหรือ Lot"
             style={{ ...inputCss, fontFamily: 'ui-monospace,monospace', letterSpacing: 1, fontWeight: 600 }} />
+          {codes.length > 1 && (
+            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
+              <span style={{ fontSize: 11.5, color: T.text2 }}>{`ค้นหา ${codes.length} รหัสพร้อมกัน:`}</span>
+              {codes.map(c => (
+                <span key={c} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, border: `1px solid ${T.blueLine}`, background: T.blueSoft, color: T.blueDeep, borderRadius: 14, padding: '1px 4px 1px 9px', fontSize: 11.5, fontFamily: 'ui-monospace,monospace', fontWeight: 600 }}>
+                  {c}
+                  <button type="button" onClick={() => removeCode(c)} aria-label={`เอา ${c} ออก`} title="เอาออก"
+                    style={{ border: 'none', background: 'none', color: T.blueDeep, cursor: 'pointer', padding: '0 3px', fontSize: 13, lineHeight: 1 }}>×</button>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <Btn onClick={onSearch} disabled={loading}>{loading ? <Spinner size={14} /> : null}ค้นหา</Btn>
