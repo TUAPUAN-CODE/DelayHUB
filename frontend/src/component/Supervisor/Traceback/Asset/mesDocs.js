@@ -61,7 +61,7 @@ const HEAD_NOSPEC = [...HEAD_COMMON, 'sloc', 'mfg', 'exp'];
 export const MES_DOCS = [
   {
     key: 'T91', mesId: 91, code: 'F3QCRM73', title: 'Inspection report incoming TN fish', th: 'รายงานตรวจรับปลา TN',
-    file: 'Test\\Inspection  report incoming TN fish.xlsx', kind: 'form', groups: ['FISH'], head: HEAD_FISH,
+    file: 'Test\\Inspection  report incoming TN fish.xlsx', kind: 'f3qcrm73', form: 'F3QCRM73', groups: ['FISH'], head: HEAD_FISH,
     filters: 'InspectionLot, InspectionLotCreatedDate',
   },
   {
@@ -91,7 +91,7 @@ export const MES_DOCS = [
   },
   {
     key: 'T60', mesId: 60, code: 'F3QCXXD9-1', title: 'Material Inspection report (21.4.22)', th: 'รายงานตรวจรับวัตถุดิบ (ทุกชนิด)',
-    file: 'MATERIAL  INSPECTION\\F3QCXXD9-1- 21.4.22 Material Inspection report.xlsx', kind: 'form', groups: 'ALL', head: [...HEAD_COMMON, 'sloc', 'mfg', 'exp'],
+    file: 'MATERIAL  INSPECTION\\F3QCXXD9-1- 21.4.22 Material Inspection report.xlsx', kind: 'f3qcxxd9', form: 'F3QCXXD9', groups: 'ALL', head: [...HEAD_COMMON, 'sloc', 'mfg', 'exp'],
     filters: 'InspectionMaterial, InspectionMaterialBatch, InspectionLot, GRDate, ManufacturingDate, PONumber, POLine, IsManual',
   },
   {
@@ -328,6 +328,100 @@ export function buildUdModel(doc, lots) {
   };
 }
 
+/* ═══ ฟอร์มจริง (ไฟล์ต้นฉบับ src/assets/templates/*.xlsx — mesFormXlsx.js เติมค่าลงไฟล์) ═══════════════════ */
+/** '2026-12-11' / '2026-12-11 13:23:27' → '11/12/26' */
+const dmy = (v) => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : (v ? String(v) : ''); };
+/** ค่าของหัวข้อ (ตามลำดับตัวอย่าง 1, 2, …) */
+const samplesOf = (feats, code) => feats.filter((f) => up(f.FeatureCode) === code).sort((a, b) => (a.FeatureSampleNumber || 0) - (b.FeatureSampleNumber || 0)).map((f) => (blank(f.Value) ? '' : String(f.Value).trim()));
+const avgOf = (vals) => { const n = vals.map(num).filter((x) => x !== null); return n.length ? fmtN(n.reduce((a, b) => a + b, 0) / n.length, 2) : ''; };
+const first = (...v) => v.find((x) => !blank(x)) ?? '';
+
+// F3QCRM73 INCOMING FROZEN FISH REPORT — 1 แถวต่อ 1 ล็อต (คอลัมน์ A–AI ของฟอร์ม)
+export const RM73_COLUMNS = [
+  ['A', 'Receiving Date', 9], ['B', 'Supplier', 22], ['C', 'Truck no.', 9], ['D', 'Master vessel', 12], ['E', 'Fishing vessel', 12], ['F', 'Hatching No', 8],
+  ['G', 'Mat. Code', 13], ['H', 'Batch no.', 11], ['I', 'Weight (kg)', 9], ['J', 'Unloading start time', 9], ['K', 'BBT(°c) at loading', 9],
+  ['L', 'Histamine Composite 1', 6], ['M', '2', 5], ['N', '3', 5], ['O', '4', 5], ['P', '5', 5], ['Q', '6', 5],
+  ['R', 'Histamine Individual 1', 6], ['S', '2', 5], ['T', '3', 5],
+  ['U', '% Salt 1', 5], ['V', '2', 5], ['W', '3', 5], ['X', 'AVG.', 5],
+  ['Y', 'Recheck %Salt 1', 5], ['Z', '2', 5], ['AA', '3', 5], ['AB', 'AVG.', 5],
+  ['AC', 'Sensory Pass', 6], ['AD', 'Sensory Fail', 6], ['AE', 'Decision Code', 7], ['AF', 'IR/NCP No.', 8],
+  ['AG', 'Comment/ Corrective Action', 22], ['AH', 'Checked by/date', 14], ['AI', 'Reviewed by/date', 14],
+].map(([col, label, width]) => ({ key: col, label, width, align: width <= 7 ? 'center' : undefined }));
+
+const SENSORY = ['WSZ0111', 'WSZ0112', 'WSZ0113'];   // Texture / Color / Odor
+
+export function rm73Row(lot, feats) {
+  const temp = samplesOf(feats, 'WSZ0110').map(num).filter((x) => x !== null);
+  const hist = samplesOf(feats, 'WSZ0130');
+  const salt = samplesOf(feats, 'WSZ0125').slice(0, 3);
+  const sens = feats.filter((f) => SENSORY.includes(up(f.FeatureCode)) && !blank(f.FeatureCatalogValue));
+  const sensFail = sens.some((f) => up(f.CatalogAR) === 'R');
+  const resultAt = feats.map((f) => f.ResultAt).filter(Boolean).sort().pop();
+  const by = (code, at) => join(featValue(feats, code), at ? dmy(at) : '');
+  const r = {
+    A: dmy(lot.GRDate) || featValue(feats, 'WSZ0101'),
+    B: lot.SupplierName || '',
+    C: first(lot.TruckNumber, featValue(feats, 'WSZ0138')),
+    D: first(featValue(feats, 'WSZ0134'), lot.MerchantVessel),
+    E: first(featValue(feats, 'WSZ0135'), lot.FishingVessel),
+    F: first(featValue(feats, 'WSZ0136'), lot.HatchNo),
+    G: lot.MaterialNumber || '',
+    H: lot.Batch || '',
+    I: first(featValue(feats, 'WSZ0107'), lot.EntryQty == null ? '' : fmtN(lot.EntryQty)),
+    J: '',
+    K: temp.length ? (temp.length === 1 ? fmtN(temp[0], 1) : `${fmtN(Math.min(...temp), 1)} ถึง ${fmtN(Math.max(...temp), 1)}`) : '',
+    U: salt[0] || '', V: salt[1] || '', W: salt[2] || '', X: avgOf(salt),
+    AC: sens.length && !sensFail ? '/' : '', AD: sensFail ? '/' : '',
+    AE: first(featValue(feats, 'WSZ0123'), String(lot.UsageDecision || '').split(':')[0]),
+    AF: '',
+    AG: featValue(feats, 'WSZ4021'),
+    AH: by('WSZ4022', resultAt),
+    AI: by('WSZ4023', lot.ClosedAt),
+    _tone: sensFail || up(lot.UDAR) === 'R' ? 'bad' : '',
+  };
+  ['L', 'M', 'N', 'O', 'P', 'Q'].forEach((c, i) => { r[c] = hist[i] || ''; });
+  return r;
+}
+
+export function buildRm73Model(doc, lots, featsByLot) {
+  const rows = lots.slice().sort((a, b) => String(a.GRDate || '').localeCompare(String(b.GRDate || '')) || a.InspectionLotID - b.InspectionLotID)
+    .map((l) => rm73Row(l, featsByLot.get(l.InspectionLotID) || []));
+  return {
+    id: `${doc.key}-all`, sheetName: 'F3QCRM73', title: 'F3QCRM73 · INCOMING FROZEN FISH REPORT', subtitle: `บริษัท ไอ-เทล คอร์ปอเรชั่น จำกัด (มหาชน) · ${lots.length} ล็อต (1 แถว / ล็อต) · HACCP`,
+    headerPairs: [], table: { columns: RM73_COLUMNS, rows }, footerPairs: [],
+    note: 'หมายเหตุ กรณีไม่มีข้อมูลในส่วนที่เกี่ยวข้อง ให้ใช้ "N/A" (Not Applicable) และ "-" สำหรับ ส่วนที่ไม่มีข้อมูล · ช่องที่ MES ไม่ได้บันทึก (Unloading start time, Histamine Individual, Recheck %Salt, IR/NCP) เว้นว่างไว้ให้กรอก',
+    orientation: 'landscape', kind: 'flat', form: 'F3QCRM73',
+    stats: { items: rows.length, fail: rows.filter((r) => r._tone === 'bad').length, empty: 0 },
+  };
+}
+
+// F3QCXXD9-1 Material Inspection report — 1 แถวต่อ 1 ค่าที่บันทึก (หัวข้อ × ตัวอย่าง) คอลัมน์ A–O ของฟอร์ม
+export const XXD9_COLUMNS = [
+  ['A', 'InspectionMaterial', 18], ['B', 'InspectionMaterialBatch', 14], ['C', 'GRDate', 10], ['D', 'ManufacturingDate', 11], ['E', 'SupplierName', 22],
+  ['F', 'PONumber', 11], ['G', 'POLine', 6], ['H', 'InspectionLot', 13], ['I', 'ID', 5], ['J', 'FeatureOrder', 7], ['K', 'FeatureName', 22],
+  ['L', 'Value_FreeText', 14], ['M', 'Value_Quantitative', 10], ['N', 'FeatureCatalogValue', 16], ['O', 'InspectionClosedDate', 12],
+].map(([col, label, width]) => ({ key: col, label, width, align: ['G', 'I', 'J'].includes(col) ? 'center' : col === 'M' ? 'right' : undefined }));
+
+export function buildXxd9Model(doc, lots, feats) {
+  const lotById = new Map(lots.map((l) => [l.InspectionLotID, l]));
+  const rows = feats.map((f, i) => {
+    const l = lotById.get(f.InspectionLotID) || {};
+    const ev = sampleEval(f);
+    return {
+      A: l.MaterialNumber || '', B: l.Batch || '', C: dmy(l.GRDate), D: dmy(l.ManufacturingDate), E: l.SupplierName || '',
+      F: l.PONumber || '', G: l.POLine ?? '', H: l.InspectionLot || '', I: i + 1, J: f.FeatureOrder ?? '', K: f.FeatureName || f.FeatureCode,
+      L: f.IsFreeText && !blank(f.Value) ? String(f.Value) : '', M: f.IsQuantitative && !blank(f.Value) ? String(f.Value) : '',
+      N: blank(f.FeatureCatalogValue) ? '' : join(`${f.FeatureCatalogValue}:`, f.CatalogName), O: dmy(l.ClosedAt),
+      _tone: ev === 'fail' ? 'bad' : '',
+    };
+  });
+  return {
+    id: `${doc.key}-all`, sheetName: 'F3QCXXD9-1', title: 'F3QCXXD9-1 · Material Inspection report', subtitle: `i-Tail Corporation Public Company Limited · ${lots.length} ล็อต · ${rows.length} แถว`,
+    headerPairs: [], table: { columns: XXD9_COLUMNS, rows }, footerPairs: [], note: sourceNote(doc), orientation: 'landscape', kind: 'flat', form: 'F3QCXXD9',
+    stats: { items: rows.length, fail: rows.filter((r) => r._tone === 'bad').length, empty: 0 },
+  };
+}
+
 /**
  * ข้อมูลจาก /api/mesdoc/by-batch → เอกสารที่ใช้ได้ทั้งหมด
  * @returns [{ doc, lots: [lot], models: [model] }] — เรียงตาม MES_DOCS, เฉพาะเอกสารที่มีล็อตเข้าเงื่อนไข
@@ -346,6 +440,8 @@ export function buildMesDocs(data) {
     if (!docLots.length) continue;
     let models;
     if (doc.kind === 'form') models = docLots.map((l) => buildFormModel(doc, l, featsByLot.get(l.InspectionLotID) || []));
+    else if (doc.kind === 'f3qcrm73') models = [buildRm73Model(doc, docLots, featsByLot)];
+    else if (doc.kind === 'f3qcxxd9') models = [buildXxd9Model(doc, docLots, feats.filter((f) => docLots.some((l) => l.InspectionLotID === f.InspectionLotID)))];
     else if (doc.kind === 'flat') {
       const ids = new Set(docLots.map((l) => l.InspectionLotID));
       models = [buildFlatModel(doc, docLots, feats.filter((f) => ids.has(f.InspectionLotID)))];

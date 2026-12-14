@@ -68,7 +68,7 @@ export const exportReportPdf = async (model, parts = ALL, name = 'รายง�
       },
       didDrawCell: (d) => {
         const c = mainCols[d.column.index];
-        if (d.section === 'body' && c?.link) rects.push({ page: pageNo(doc), x: d.cell.x, y: d.cell.y, w: d.cell.width, h: d.cell.height, kind: c.link, row: rows[d.row.index] });
+        if (d.section === 'body' && (c?.link === 'delay' || c?.link === 'pkg')) rects.push({ page: pageNo(doc), x: d.cell.x, y: d.cell.y, w: d.cell.width, h: d.cell.height, kind: c.link, row: rows[d.row.index] });
       },
     });
   }

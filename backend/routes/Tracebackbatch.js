@@ -771,6 +771,22 @@ router.get('/batch-report', async (req, res) => {
         const out = { rows, docs: [], packaging: { reports: [], links: [] }, capped: rows.length >= REPORT_MAX_MAPPINGS * 2 || matchedIds.length >= REPORT_MAX_MAPPINGS, errors: {} };
         if (!matchedIds.length) return res.json({ success: true, data: out });
 
+        // ── WO ส่วนผสม (WONo ที่กรอกตอนยืนยันบรรจุ — PFCMv2.HistoryIngredientWO) ของแต่ละรายการ → หน้าเว็บเปิดรายละเอียดเคมีด้วย /api/ingredient/fetchWoDetail ──
+        out.wos = [];
+        try {
+            out.wos = (await pool.request()
+                .input('ids', sql.NVarChar(sql.MAX), matchedIds.join(','))
+                .query(`
+        SELECT w.mapping_id, LTRIM(RTRIM(w.wo_no)) AS wo_no, MIN(w.basket_from) AS basket_from, MAX(w.basket_to) AS basket_to
+        FROM HistoryIngredientWO w WITH (NOLOCK)
+        WHERE w.mapping_id IN (SELECT TRY_CAST(value AS INT) FROM STRING_SPLIT(@ids, N','))
+          AND w.wo_no IS NOT NULL AND LTRIM(RTRIM(w.wo_no)) <> ''
+        GROUP BY w.mapping_id, LTRIM(RTRIM(w.wo_no))`)).recordset;
+        } catch (e) {
+            console.error('❌ [traceback/batch-report] wo:', e.message);
+            out.errors.wo = e.message;
+        }
+
         // ── เอกสาร Delay ของกะ: วันที่ + กะ + ไลน์ (วันที่/กะ ตามเวลาบรรจุเสร็จ: Sheet/Asset/shiftTime.js) ─────────────────
         //    วัตถุดิบที่ค้นเจอแต่ละตัว → เอกสารของกะนั้น → ดึงทุกแถว Done ของไลน์นั้นในกะนั้นมาทั้งเอกสาร (สูตรเดียวกับหน้า Delay / F3PFPV04)
         const { loadMods, toFormLines } = require('../lib/delayExport');
