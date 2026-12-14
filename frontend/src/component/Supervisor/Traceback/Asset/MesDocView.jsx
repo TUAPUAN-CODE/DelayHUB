@@ -16,7 +16,7 @@ const hint = { padding: 18, fontSize: 13, color: T.text2, border: `1px dashed ${
 const TONE_BG = { bad: T.badSoft, ok: undefined, orange: T.orangeSoft };
 
 /** ตัวอย่างเอกสาร 1 ฉบับ (โมเดลเดียวกับที่ Export) */
-const DocPreview = ({ model }) => {
+export const DocPreview = ({ model }) => {
   const cols = model.table.columns;
   const Pairs = ({ pairs }) => (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', border: `1px solid ${T.line}`, borderRadius: 8, overflow: 'hidden' }}>
@@ -65,7 +65,7 @@ const DocPreview = ({ model }) => {
 };
 
 /** การ์ดของ 1 เอกสาร: ปุ่ม Export + เลือกล็อตที่จะดูตัวอย่าง */
-const DocCard = ({ group, busy, run, batchLabel }) => {
+export const DocCard = ({ group, busy, run, batchLabel }) => {
   const { doc, models } = group;
   const [open, setOpen] = useState(false);
   const [pick, setPick] = useState(0);

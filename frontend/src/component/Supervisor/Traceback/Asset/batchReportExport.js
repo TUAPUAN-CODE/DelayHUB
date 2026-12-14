@@ -8,10 +8,11 @@ import { addThaiFonts, drawLogo } from './tracebackExport';
 import { loadImageDataUrl } from './tracebackCore';
 import { visibleColumns, toReportRow, fileStamp } from './batchReport';
 import { buildReportXlsx, downloadXlsx } from './batchReportXlsx';
+import { drawModel } from './mesDocExport';
 import { buildDelayReportPdf } from '../../../Pack/ReportRawmatNotEditTIME/Asset/delayReportPdf';
 
 const TITLE = 'รายงานสอบกลับตาม Batch';
-const ALL = { main: true, delay: true, pkg: true };
+const ALL = { main: true, delay: true, pkg: true, mes: true };
 const BLUE = [21, 82, 240];
 const thaiDate = (ymd) => { const [y, m, d] = String(ymd || '').split('-'); return y ? `${d}/${m}/${Number(y) + 543}` : ''; };
 
@@ -103,6 +104,13 @@ export const exportReportPdf = async (model, parts = ALL, name = 'รายง�
       reportPage.set(p.report_id, pageNo(doc));
       drawReportPdf(doc, p, p.details);
     });
+  }
+
+  if (parts.mes && model.mes?.length) {                  // QC documents of the MES: one document (lot) per page, forms A4 portrait / wide tables A3 landscape
+    const blankFirst = !used;           // drawModel opens its own page (its own size): the untouched first page is removed afterwards
+    model.mes.forEach((x) => drawModel(doc, x.m, 'Sarabun', false));
+    used = true;
+    if (blankFirst) doc.deletePage(1);
   }
 
   // links: a cell of the main table opens the first page of its Delay document / its first packaging document
