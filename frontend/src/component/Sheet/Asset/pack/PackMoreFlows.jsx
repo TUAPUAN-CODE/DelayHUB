@@ -101,7 +101,7 @@ const WoBasketEntryRow = ({ entry, index, onChange, onRemove, onScanWo, canRemov
         <TextField
           fullWidth size="small" type="number" value={entry.basket_from}
           onChange={(e) => set('basket_from', e.target.value)}
-          placeholder="เช่น 3"
+          placeholder="ไม่บังคับ"
           InputProps={{ sx: { height: '38px', fontSize: '13px', borderRadius: '8px', backgroundColor: '#fff' } }}
           sx={{ '& .MuiOutlinedInput-root': { height: '38px' }, '& input': { padding: '8px 10px' } }}
         />
@@ -354,9 +354,10 @@ const PackMoreFlows = forwardRef(({ onDone, onNotify }, ref) => {
     if (!prepDateTime) { e.prepDateTime = 'กรุณาระบุเวลา'; ok = false; } else if (new Date(prepDateTime) > new Date()) { e.prepDateTime = 'เวลาต้องไม่เป็นอนาคต'; ok = false; }
     if (remark && remark.length > 300) { e.remark = 'หมายเหตุต้องไม่เกิน 300 ตัวอักษร'; ok = false; }
     const filled = woEntries.filter((x) => x.wo_no || x.basket_from || x.basket_to);
-    if (woRequired && !filled.length) { e.woEntries = 'ต้องกรอก WONo และ Basket (จาก) อย่างน้อย 1 ชุด (หัวหน้าเปิดการบังคับไว้)'; ok = false; }
+    if (woRequired && !filled.length) { e.woEntries = 'ต้องกรอก WONo อย่างน้อย 1 ชุด (หัวหน้าเปิดการบังคับไว้)'; ok = false; }
     for (const x of filled) {
-      if (!x.wo_no || x.basket_from === '' || x.basket_from == null) { e.woEntries = 'กรุณากรอก WONo และ Basket (จาก) ให้ครบทุกชุดที่เพิ่มไว้'; ok = false; break; }
+      if (!String(x.wo_no || '').trim()) { e.woEntries = 'กรุณากรอก WONo ให้ครบทุกชุดที่เพิ่มไว้'; ok = false; break; }
+      if (x.basket_to !== '' && x.basket_to != null && (x.basket_from === '' || x.basket_from == null)) { e.woEntries = 'ถ้ากรอก Basket (ถึง) ต้องกรอก Basket (จาก) ด้วย'; ok = false; break; }
       if (x.basket_to !== '' && x.basket_to != null && Number(x.basket_to) < Number(x.basket_from)) { e.woEntries = 'Basket (ถึง) ต้องมีค่ามากกว่าหรือเท่ากับ Basket (จาก)'; ok = false; break; }
     }
     setErrors(e);
@@ -367,8 +368,11 @@ const PackMoreFlows = forwardRef(({ onDone, onNotify }, ref) => {
     if (busy.current || !validate()) return;
     busy.current = true;
     const entries = woEntries
-      .filter((x) => x.wo_no && x.basket_from !== '' && x.basket_from != null)
-      .map((x) => ({ wo_no: x.wo_no.trim(), basket_from: parseInt(x.basket_from, 10), basket_to: x.basket_to !== '' && x.basket_to != null ? parseInt(x.basket_to, 10) : null }));
+      .filter((x) => String(x.wo_no || '').trim())
+      .map((x) => {
+        const hasFrom = x.basket_from !== '' && x.basket_from != null;
+        return { wo_no: x.wo_no.trim(), basket_from: hasFrom ? parseInt(x.basket_from, 10) : null, basket_to: hasFrom && x.basket_to !== '' && x.basket_to != null ? parseInt(x.basket_to, 10) : null };
+      });
     try {
       // one after another: rows of one trolley that is cleared by the cut (out of the cold room, waiting check-in) must not lock each other
       const cleared = new Set();

@@ -9766,8 +9766,8 @@ FORMAT(
         return res.status(400).json({ success: false, error: "กรุณาระบุ entries อย่างน้อย 1 รายการ" });
       }
       for (const e of entries) {
-        if (!e.wo_no || e.basket_from == null || e.basket_from === '') {
-          return res.status(400).json({ success: false, error: "แต่ละ entry ต้องมี wo_no และ basket_from" });
+        if (!e || !String(e.wo_no || '').trim()) {
+          return res.status(400).json({ success: false, error: "แต่ละ entry ต้องมี wo_no" });   // basket_from / basket_to ไม่บังคับ (ไม่ใส่ = ทุก basket ของ WO นั้น)
         }
       }
 
@@ -9788,8 +9788,8 @@ FORMAT(
           await transaction.request()
             .input("mapping_id", sql.Int, parseInt(mapping_id, 10))
             .input("wo_no", sql.NVarChar(100), String(e.wo_no).trim())
-            .input("basket_from", sql.Int, parseInt(e.basket_from, 10))
-            .input("basket_to", sql.Int, (e.basket_to != null && e.basket_to !== '') ? parseInt(e.basket_to, 10) : null)
+            .input("basket_from", sql.Int, (e.basket_from != null && e.basket_from !== '') ? parseInt(e.basket_from, 10) : null)
+            .input("basket_to", sql.Int, (e.basket_from != null && e.basket_from !== '' && e.basket_to != null && e.basket_to !== '') ? parseInt(e.basket_to, 10) : null)
             .query(`
             INSERT INTO dbo.HistoryIngredientWO (mapping_id, wo_no, basket_from, basket_to)
             VALUES (@mapping_id, @wo_no, @basket_from, @basket_to)

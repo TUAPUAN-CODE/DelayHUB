@@ -112,4 +112,8 @@ export default {
   "ไม่พบเอกสารรับเข้าของ Batch เหล่านี้ใน MES": ["No QC documents found for these Batches in the MES", "ဤ Batch များအတွက် MES တွင် QC စာရွက် မတွေ့ပါ", "រកមិនឃើញឯកសារ QC របស់ Batch ទាំងនេះក្នុង MES"],
   "เอกสารรับเข้า": ["Receiving documents", "လက်ခံစာရွက်စာတမ်းများ", "ឯកសារទទួលចូល"],
   "เอกสารรับเข้า ({x})": ["Receiving documents ({x})", "လက်ခံစာရွက်စာတမ်းများ ({x})", "ឯកសារទទួលចូល ({x})"],
+  "ต้องกรอก WONo อย่างน้อย 1 ชุด (หัวหน้าเปิดการบังคับไว้)": ["WONo is required for at least 1 set (enabled by the supervisor)", "WONo အနည်းဆုံး ၁ ခု ထည့်ရန် လိုအပ်သည် (အကြီးအကဲက ဖွင့်ထားသည်)", "ត្រូវបញ្ចូល WONo យ៉ាងហោចណាស់ 1 ឈុត (ប្រធានបានបើកការបង្ខំ)"],
+  "กรุณากรอก WONo ให้ครบทุกชุดที่เพิ่มไว้": ["Please fill in WONo for every set added", "ထည့်ထားသော အစုအားလုံးအတွက် WONo ဖြည့်ပါ", "សូមបំពេញ WONo ឱ្យគ្រប់ឈុតដែលបានបន្ថែម"],
+  "ถ้ากรอก Basket (ถึง) ต้องกรอก Basket (จาก) ด้วย": ["If Basket (to) is entered, Basket (from) is required too", "Basket (ထိ) ထည့်လျှင် Basket (မှ) လည်း ထည့်ရမည်", "បើបញ្ចូល Basket (ដល់) ត្រូវបញ្ចូល Basket (ពី) ផងដែរ"],
+  "แต่ละ entry ต้องมี wo_no": ["Each entry needs a wo_no", "entry တစ်ခုစီတွင် wo_no ရှိရမည်", "entry នីមួយៗត្រូវមាន wo_no"],
 };
