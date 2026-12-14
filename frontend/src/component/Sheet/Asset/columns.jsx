@@ -211,7 +211,7 @@ export const COLUMNS = [
 
 // Columns the Supervisor may edit (double-click while "โหมดแก้ไข" is on). The server has its own whitelist (SheetRoutes EDIT_MAP) — keep both in step.
 const EDITABLE = new Set([
-  "hu", "mix_code", "tro_id", "rmm_line_name", "weight_RM", "tray_count", "rm_status", "remark", "dest", "remark_dalay",
+  "hu", "mix_code", "tro_id", "mat", "mat_name", "rmm_line_name", "weight_RM", "tray_count", "rm_status", "remark", "dest", "remark_dalay",
   "cooked_date", "rmit_date", "start_mixed_date", "start_gravy_date", "gm_date", "qc_date",
   "come_cold_date", "out_cold_date", "come_cold_date_two", "out_cold_date_two", "come_cold_date_three", "out_cold_date_three",
   "cs_come_cold_date", "cs_out_cold_date", "cs_come_cold_date_two", "cs_out_cold_date_two", "cs_come_cold_date_three", "cs_out_cold_date_three",
