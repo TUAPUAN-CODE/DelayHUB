@@ -97,7 +97,7 @@ export const delayRowView = (row) => {
   return { ...v, Q: flag(v.Q), R: flag(v.R), S: flag(v.S) };
 };
 
-export const delayText = (r) => (!r.docs.length ? '—' : r.docs.length === 1 ? `${r.docs[0].no} · ${r.docs[0].shift} ${r.docs[0].line}${r.delay_over ? ` · เกิน ${r.delay_over}` : ''}` : `${r.docs.length} เอกสาร${r.delay_over ? ` · เกิน ${r.delay_over}` : ''}`);
+export const delayText = (r) => (r.docs.length ? `${r.docs.length} เอกสาร` : '—');
 export const pkgText = (r) => (r.report_ids.length ? `${r.report_ids.length} เอกสาร` : '—');
 
 // key, label, value(row) = the text that is shown and exported, align, num = number in Excel, link = opens the Delay / packaging documents of the row

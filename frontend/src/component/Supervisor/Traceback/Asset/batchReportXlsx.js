@@ -105,11 +105,11 @@ const nameMaker = () => {
 
 /* ═══ the workbook ═══════════════════════════════════════════════════════ */
 /**
- * model = { rows (TB rows), docs (Delay documents), reports (packaging documents), settings, cond, user } · parts = { main, delay, pkg }
+ * model = { rows (TB rows), docs (Delay documents), reports (packaging documents), settings, cond } · parts = { main, delay, pkg }
  * returns the bytes of the .xlsx
  */
 export const buildReportXlsx = async (model, parts = { main: true, delay: true, pkg: true }) => {
-  const { rows, docs, reports, settings, cond, user } = model;
+  const { rows, docs, reports, settings, cond } = model;
   const buf = new Uint8Array(await (await fetch(templateUrl)).arrayBuffer());
   const files = unzipSync(buf);
   const read = (p) => strFromU8(files[p]);
@@ -192,7 +192,7 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
   /* ── เอกสาร Delay: ฟอร์ม F3PFPV04 ทีละหน้า ── */
   docPlan.forEach((x, k) => {
     const { d } = x;
-    const meta = { exportDate: thaiDate(d.work_day), exportShift: d.shift, exportLine: d.line, exportPlant: d.plant || '', recordedBy: user || '' };
+    const meta = { exportDate: thaiDate(d.work_day), exportShift: d.shift, exportLine: d.line, exportPlant: d.plant || '' };
     const reportRows = d.rows.map(toReportRow);
     for (let p = 1; p <= x.pages; p += 1) {
       const idx = 1000 + k * 100 + p;
