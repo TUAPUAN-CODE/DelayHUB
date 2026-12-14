@@ -4,7 +4,7 @@ import { Loader2 } from "lucide-react";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
-// On / off: must the packing staff type a WONo + Basket when they confirm packing (window "ยืนยันข้อมูล" of the Sheet page)?
+// On / off: must the packing staff type a WONo (the whole WO, no Basket) when they confirm packing (window "ยืนยันข้อมูล" of the Sheet page)?
 // Saved on the server (GET / PUT /api/ingredient/wo-required); only Supervisor / Master can change it (the server answers 403 to others).
 // Turning it ON asks to confirm first, because it can stop the packing floor from confirming a lot that has no WO.
 const WoRequiredSwitch = () => {
@@ -72,7 +72,7 @@ const WoRequiredSwitch = () => {
       <div className="min-w-0">
         <div className="font-medium text-slate-800">บังคับกรอก WONo</div>
         <div className="text-xs text-slate-500">
-          {loading ? "กำลังโหลด..." : on ? "เปิดอยู่ — ยืนยันบรรจุไม่ได้ถ้าไม่กรอก WONo + Basket" : "ปิดอยู่ — กรอกหรือไม่กรอกก็ได้"}
+          {loading ? "กำลังโหลด..." : on ? "เปิดอยู่ — ยืนยันบรรจุไม่ได้ถ้าไม่กรอก WONo" : "ปิดอยู่ — กรอกหรือไม่กรอกก็ได้"}
           {state?.updated_at ? ` · เปลี่ยนล่าสุด ${state.updated_at.slice(0, 16)}` : ""}
           {state?.updated_at && state.updated_by ? ` · ${state.updated_by}` : ""}
         </div>

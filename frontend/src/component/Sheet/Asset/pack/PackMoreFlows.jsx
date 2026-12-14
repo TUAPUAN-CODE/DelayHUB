@@ -63,9 +63,9 @@ const QrScanDialog = ({ open, onClose, onScan, title }) => {
 // ─────────────────────────────────────────────
 // Action Cell Components
 
-// WoBasketEntryRow — 1 แถวของ WONo + ช่วง Basket
+// WoBasketEntryRow — 1 แถวของ WONo (ไม่มีช่อง Basket แล้ว: บันทึกเป็นทั้ง WO — basket_from / basket_to = NULL)
 // ─────────────────────────────────────────────
-const EMPTY_WO_ENTRY = () => ({ wo_no: '', basket_from: '', basket_to: '' });
+const EMPTY_WO_ENTRY = () => ({ wo_no: '' });
 
 const WoBasketEntryRow = ({ entry, index, onChange, onRemove, onScanWo, canRemove }) => {
   const set = (field, val) => onChange(index, { ...entry, [field]: val });
@@ -75,7 +75,7 @@ const WoBasketEntryRow = ({ entry, index, onChange, onRemove, onScanWo, canRemov
       padding: '10px', backgroundColor: '#F5F8FF', borderRadius: '10px', border: '1px solid #EAF0FF'
     }}>
       {/* Input 1: WONo */}
-      <Box sx={{ flex: 2 }}>
+      <Box sx={{ flex: 1 }}>
         <Box sx={{ fontSize: '11px', color: '#666', marginBottom: 0.5 }}>WONo</Box>
         <Box sx={{ display: 'flex', gap: 0.5 }}>
           <TextField
@@ -93,30 +93,6 @@ const WoBasketEntryRow = ({ entry, index, onChange, onRemove, onScanWo, canRemov
             <QrCodeScanner fontSize="small" />
           </IconButton>
         </Box>
-      </Box>
-
-      {/* Input 2: Basket จาก */}
-      <Box sx={{ flex: 1 }}>
-        <Box sx={{ fontSize: '11px', color: '#666', marginBottom: 0.5 }}>Basket (จาก)</Box>
-        <TextField
-          fullWidth size="small" type="number" value={entry.basket_from}
-          onChange={(e) => set('basket_from', e.target.value)}
-          placeholder="ไม่บังคับ"
-          InputProps={{ sx: { height: '38px', fontSize: '13px', borderRadius: '8px', backgroundColor: '#fff' } }}
-          sx={{ '& .MuiOutlinedInput-root': { height: '38px' }, '& input': { padding: '8px 10px' } }}
-        />
-      </Box>
-
-      {/* Input 3: Basket ถึง (ไม่บังคับ — ถ้าไม่กรอกถือว่ามี basket เดียว; ไม่กรอกทั้งสองช่อง = ทั้ง WO) */}
-      <Box sx={{ flex: 1 }}>
-        <Box sx={{ fontSize: '11px', color: '#666', marginBottom: 0.5 }}>Basket (ถึง)</Box>
-        <TextField
-          fullWidth size="small" type="number" value={entry.basket_to}
-          onChange={(e) => set('basket_to', e.target.value)}
-          placeholder="ไม่บังคับ"
-          InputProps={{ sx: { height: '38px', fontSize: '13px', borderRadius: '8px', backgroundColor: '#fff' } }}
-          sx={{ '& .MuiOutlinedInput-root': { height: '38px' }, '& input': { padding: '8px 10px' } }}
-        />
       </Box>
 
       {/* ลบแถว */}
@@ -246,7 +222,7 @@ const MultiConfirmDialog = ({
           />
         </Box>
 
-        {/* รหัส Ingrediant (WONO) — รองรับหลายชุด แต่ละชุดมี WONo + ช่วง Basket */}
+        {/* รหัส Ingrediant (WONO) — รองรับหลายชุด แต่ละชุดมีแค่ WONo (ทั้ง WO) */}
         <Box>
           <Box sx={{ marginBottom: 1, color: '#333', fontSize: '14px', fontWeight: '500' }}>
             รหัส Ingrediant (WONO){woRequired && <span style={{ color: '#f44336' }}> *</span>}
@@ -353,13 +329,8 @@ const PackMoreFlows = forwardRef(({ onDone, onNotify }, ref) => {
     if (Number.isNaN(Number(group)) || Number(group) <= 0) { e.group = 'ต้องมีค่ามากกว่า 0'; ok = false; }
     if (!prepDateTime) { e.prepDateTime = 'กรุณาระบุเวลา'; ok = false; } else if (new Date(prepDateTime) > new Date()) { e.prepDateTime = 'เวลาต้องไม่เป็นอนาคต'; ok = false; }
     if (remark && remark.length > 300) { e.remark = 'หมายเหตุต้องไม่เกิน 300 ตัวอักษร'; ok = false; }
-    const filled = woEntries.filter((x) => x.wo_no || x.basket_from || x.basket_to);
+    const filled = woEntries.filter((x) => String(x.wo_no || '').trim());
     if (woRequired && !filled.length) { e.woEntries = 'ต้องกรอก WONo อย่างน้อย 1 ชุด (หัวหน้าเปิดการบังคับไว้)'; ok = false; }
-    for (const x of filled) {
-      if (!String(x.wo_no || '').trim()) { e.woEntries = 'กรุณากรอก WONo ให้ครบทุกชุดที่เพิ่มไว้ (Basket ไม่บังคับ)'; ok = false; break; }
-      if (x.basket_to !== '' && x.basket_to != null && (x.basket_from === '' || x.basket_from == null)) { e.woEntries = 'ใส่ Basket (ถึง) แล้ว ต้องใส่ Basket (จาก) ด้วย — หรือเว้นว่างทั้งสองช่อง = ทั้ง WO'; ok = false; break; }
-      if (x.basket_to !== '' && x.basket_to != null && Number(x.basket_to) < Number(x.basket_from)) { e.woEntries = 'Basket (ถึง) ต้องมีค่ามากกว่าหรือเท่ากับ Basket (จาก)'; ok = false; break; }
-    }
     setErrors(e);
     return ok;
   };
@@ -369,10 +340,7 @@ const PackMoreFlows = forwardRef(({ onDone, onNotify }, ref) => {
     busy.current = true;
     const entries = woEntries
       .filter((x) => String(x.wo_no || '').trim())
-      .map((x) => {
-        const from = x.basket_from !== '' && x.basket_from != null ? parseInt(x.basket_from, 10) : null;   // ไม่ใส่ Basket = ทั้ง WO
-        return { wo_no: x.wo_no.trim(), basket_from: from, basket_to: from !== null && x.basket_to !== '' && x.basket_to != null ? parseInt(x.basket_to, 10) : null };
-      });
+      .map((x) => ({ wo_no: x.wo_no.trim(), basket_from: null, basket_to: null }));   // ทั้ง WO
     try {
       // one after another: rows of one trolley that is cleared by the cut (out of the cold room, waiting check-in) must not lock each other
       const cleared = new Set();

@@ -63,6 +63,7 @@ export default {
   "WO นี้ยังไม่มีค่าที่ชั่งในฐาน WC": ["This WO has no weighing in WC yet", "ဤ WO တွင် WC ၌ ချိန်တွယ်မှု မရှိသေးပါ", "WO នេះមិនទាន់មានការថ្លឹងក្នុង WC"],
   "ฟอร์มจริง {x}": ["Original form {x}", "မူရင်းဖောင် {x}", "ទម្រង់ដើម {x}"],
   "ดูเคมี / ส่วนผสม · Batch · ผู้ขาย · ผลตรวจรับ": ["See chemicals / ingredients · Batch · supplier · inspection", "ဓာတုပစ္စည်း / ပါဝင်ပစ္စည်း · Batch · ပေးသွင်းသူ · စစ်ဆေးမှု ကြည့်ရန်", "មើលគីមី / គ្រឿងផ្សំ · Batch · អ្នកផ្គត់ផ្គង់ · ការត្រួតពិនិត្យ"],
+  "เปิดอยู่ — ยืนยันบรรจุไม่ได้ถ้าไม่กรอก WONo": ["On — packing cannot be confirmed without a WONo", "ဖွင့်ထားသည် — WONo မထည့်လျှင် ထုပ်ပိုးမှု အတည်ပြု၍မရ", "បើក — មិនអាចបញ្ជាក់ការវេចខ្ចប់បានបើមិនបញ្ចូល WONo"],
   "ทั้ง WO": ["Whole WO", "WO တစ်ခုလုံး", "WO ទាំងមូល"],
   "ใส่ WONo อย่างน้อย 1 รหัส": ["Enter at least 1 WONo", "WONo အနည်းဆုံး ၁ ခု ထည့်ပါ", "បញ្ចូល WONo យ៉ាងតិច 1"],
   "แต่ละ entry ต้องมี wo_no": ["Every entry needs a wo_no", "entry တိုင်းတွင် wo_no ရှိရမည်", "entry នីមួយៗត្រូវមាន wo_no"],
