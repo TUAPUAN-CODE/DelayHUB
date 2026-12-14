@@ -10,6 +10,7 @@ import TracebackDetailView from "./Asset/TracebackDetailView";
 import BatchPairsView from "./Asset/BatchPairsView";
 import CodeFishView from "./Asset/CodeFishView";
 import BatchReportView from "./Asset/BatchReportView";
+import MesDocView from "./Asset/MesDocView";
 import { Segmented, Spinner } from "./Asset/TraceAtoms";
 import { makeForm, defaultSort, traceCodes } from "./Asset/traceForm";
 import { T } from "./Asset/tracebackUI";
@@ -22,6 +23,7 @@ const API_URL = import.meta.env.VITE_API_URL;
 //   pairs   : Batch ตั้งต้น ↔ Batch 2X (+ the rows that used them)
 //   report  : the report of the Batches (TB-1, TB-2 … one row per Mat × production day) + its Delay report + the packaging documents, Excel / PDF
 //   fish    : how many fish Batches each product Code used, and which
+//   mesdoc  : the QC receiving documents of MES (WISEUP) for the Batches — preview + Excel / PDF (Asset/MesDocView.jsx, mesDocs.js)
 //   docs    : the production documents that used the Batch / Lot          · forward : where the Batch / Lot went next (needs a Batch / Lot)
 //   ?doc_no=&code= opens that document's sheet · ?scope=1&code=&batch=&line=… the sheet of a filter · ?code=&type= opens the forward tab with that code
 // (the old pages "จำลองการเรียกคืน" / "รายการกักสินค้า" were already hidden; their code stays in Asset/ — MockRecall.jsx, HoldList.jsx)
@@ -29,6 +31,7 @@ const TABS = [
   { value: "pairs", label: "Batch ตั้งต้น ↔ 2X" },
   { value: "report", label: "รายงาน Batch" },
   { value: "pkgusage", label: "รายงานการใช้บรรจุภัณฑ์" },
+  { value: "mesdoc", label: "เอกสาร QC (MES)" },
   { value: "fish", label: "Code ใช้ปลากี่ Batch" },
   { value: "docs", label: "เอกสารการผลิตที่ใช้" },
   { value: "forward", label: "ปลายทางของ Batch / Lot" },
@@ -56,6 +59,7 @@ const TracebackPage = () => {
   const dashRef = useRef(null);
   const fwdRef = useRef(null);
   const reportRef = useRef(null);
+  const mesRef = useRef(null);
   const [links, setLinks] = useState({ rows: null, loading: false, error: "", capped: false });
   const [recentTick, setRecentTick] = useState(0);
   const recent = useMemo(() => readRecent().filter((r) => r.kind === "fwd"), [recentTick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -87,6 +91,7 @@ const TracebackPage = () => {
     ran.current[group] = searchVer;
     if (group === "pairs") fetchLinks();
     else if (group === "report") reportRef.current?.search();
+    else if (group === "mesdoc") mesRef.current?.search();
     else if (group === "docs") dashRef.current?.search();
     else if (group === "forward" && traceCodes(formRef.current).length) fwdRef.current?.search();
   }, [tab, searchVer, fetchLinks]);
@@ -95,7 +100,7 @@ const TracebackPage = () => {
   const onReset = () => {
     setRecord(null); ran.current = {}; setSearchVer(0); setForm(makeForm("backward"));
     setLinks({ rows: null, loading: false, error: "", capped: false });
-    dashRef.current?.reset(); fwdRef.current?.reset(); reportRef.current?.reset();
+    dashRef.current?.reset(); fwdRef.current?.reset(); reportRef.current?.reset(); mesRef.current?.reset();
   };
 
   // a recent search: the code(s) go back into the box and the search runs at once
@@ -148,6 +153,10 @@ const TracebackPage = () => {
 
           <div style={show("pkgusage")}>
             <PkgUsageView />
+          </div>
+
+          <div style={show("mesdoc")}>
+            <MesDocView ref={mesRef} form={form} />
           </div>
 
           <div style={show("docs")}>
