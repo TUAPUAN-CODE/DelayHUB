@@ -694,9 +694,9 @@ router.get('/batch-link', async (req, res) => {
 //               (เงื่อนไขเดียวกับใบสอบกลับ /detail); links = mapping ที่ค้นเจอ → เอกสาร
 //   อ่านอย่างเดียว (NOLOCK) จำกัด 3000 mapping
 // ═════════════════════════════════════════════════
-const REPORT_MAX_MAPPINGS = 3000;
-const REPORT_MAX_DOCS = 30;        // เอกสาร Delay (วัน + กะ + ไลน์) ต่อการค้นหาหนึ่งครั้ง
-const REPORT_MAX_PKG_DOCS = 300;   // เอกสารบรรจุภัณฑ์ต่อการค้นหาหนึ่งครั้ง
+const REPORT_MAX_MAPPINGS = 20000;
+const REPORT_MAX_DOCS = 1000;       // เอกสาร Delay (วัน + กะ + ไลน์) ต่อการค้นหาหนึ่งครั้ง
+const REPORT_MAX_PKG_DOCS = 2000;  // เอกสารบรรจุภัณฑ์ต่อการค้นหาหนึ่งครั้ง
 const PKG_WINDOW_MIN = 720; // ช่วงใช้บรรจุภัณฑ์ที่ยาวเกิน 12 ชม. ถือว่าคีย์ผิด (เท่ากับ MAX_PKG_WINDOW_MIN ของ traceback.js)
 
 router.get('/batch-report', async (req, res) => {
@@ -797,17 +797,28 @@ router.get('/batch-report', async (req, res) => {
                 const { ensureFlowColumns } = require('../lib/flowDelay');
                 const days = docs.map((d) => d.work_day).sort();
                 const dayAfter = (ymd) => { const d = new Date(`${ymd}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
-                const dFrom = days[0];
-                const dTo = dayAfter(days[days.length - 1]);   // the night shift of the last day runs into the next calendar day
-                if ((new Date(dTo) - new Date(dFrom)) / 86400000 > 62) throw new Error('ช่วงวันที่ของผลลัพธ์กว้างเกิน 62 วัน — ใส่เงื่อนไขให้แคบลง');
                 await ensureFlowColumns(pool);
-                const d = await pool.request()
-                    .input('mlimit', sql.Int, 2147483647)
-                    .input('date_from', sql.Date, dFrom)
-                    .input('date_to', sql.Date, dTo)
-                    .input('q', sql.NVarChar(100), '')
-                    .input('q_like', sql.NVarChar(110), '%%')
-                    .query(buildMappingQuery('done', { dated: true }));
+                // วันที่ของเอกสารอาจห่างกันมาก (ค้นหลาย Batch คนละเดือน) → แบ่งเป็นกลุ่มวันที่ติดกัน (ห่างไม่เกิน 3 วัน, กลุ่มละไม่เกิน 14 วัน) แล้วดึงทีละกลุ่ม ไม่ดึงช่วงกว้างทีเดียว
+                const dayDiff = (x, y) => (new Date(`${y}T00:00:00Z`) - new Date(`${x}T00:00:00Z`)) / 86400000;
+                const clusters = [];
+                [...new Set(days)].forEach((day) => {
+                    const c = clusters[clusters.length - 1];
+                    if (c && dayDiff(c.to, day) <= 3 && dayDiff(c.from, day) <= 14) c.to = day;
+                    else clusters.push({ from: day, to: day });
+                });
+                const recordset = [];
+                for (const c of clusters) {
+                    const dTo = dayAfter(c.to);   // the night shift of the last day runs into the next calendar day
+                    const d = await pool.request()
+                        .input('mlimit', sql.Int, 2147483647)
+                        .input('date_from', sql.Date, c.from)
+                        .input('date_to', sql.Date, dTo)
+                        .input('q', sql.NVarChar(100), '')
+                        .input('q_like', sql.NVarChar(110), '%%')
+                        .query(buildMappingQuery('done', { dated: true }));
+                    recordset.push(...d.recordset);
+                }
+                const d = { recordset };
                 const byKey = new Map(docs.map((x) => [x.key, x]));
                 d.recordset.forEach((x) => {
                     const k = keyOf(x.sc_pack_date, x.rmm_line_name);
@@ -831,7 +842,7 @@ router.get('/batch-report', async (req, res) => {
 
         // ── เอกสารใช้บรรจุภัณฑ์: แถวใดแถวหนึ่งในเอกสาร Delay ที่ช่วงใช้ครอบเวลาบรรจุเสร็จ + ไลน์เดียวกัน → ดึงเอกสารเต็มฉบับ ──────────
         try {
-            const allIds = [...new Set([...rowDoc.keys(), ...matchedIds])].slice(0, 6000);
+            const allIds = [...new Set([...rowDoc.keys(), ...matchedIds])].slice(0, 60000);
             const links = (await pool.request()
                 .input('ids', sql.NVarChar(sql.MAX), allIds.join(','))
                 .query(`
