@@ -126,6 +126,7 @@ export const COLUMNS = [
   x("batch_2x", "Batch แปลง", "info", 110, { get: (r) => r.batch_after || null }),
   x("mat", "รหัสวัตถุดิบ", "info", 100),
   x("mat_name", "ชื่อวัตถุดิบ", "info", 190),
+  x("rm_group_name", "กลุ่มเวลา", "info", 160),
   x("code", "แผนผลิต", "info", 130),
   x("rmm_line_name", "ไลน์", "info", 90, {
     // with line groups set up (column settings), sort and the dropdown follow the groups: by group first, then by line
@@ -211,7 +212,7 @@ export const COLUMNS = [
 
 // Columns the Supervisor may edit (double-click while "โหมดแก้ไข" is on). The server has its own whitelist (SheetRoutes EDIT_MAP) — keep both in step.
 const EDITABLE = new Set([
-  "hu", "mix_code", "tro_id", "mat", "mat_name", "rmm_line_name", "weight_RM", "tray_count", "rm_status", "remark", "dest", "remark_dalay",
+  "hu", "mix_code", "tro_id", "mat", "mat_name", "rm_group_name", "rmm_line_name", "weight_RM", "tray_count", "rm_status", "remark", "dest", "remark_dalay",
   "cooked_date", "rmit_date", "start_mixed_date", "start_gravy_date", "gm_date", "qc_date",
   "come_cold_date", "out_cold_date", "come_cold_date_two", "out_cold_date_two", "come_cold_date_three", "out_cold_date_three",
   "cs_come_cold_date", "cs_out_cold_date", "cs_come_cold_date_two", "cs_out_cold_date_two", "cs_come_cold_date_three", "cs_out_cold_date_three",

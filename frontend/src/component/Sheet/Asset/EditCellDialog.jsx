@@ -11,6 +11,8 @@ const TEXT_KEYS = new Set(["batch", "mix_code", "hu", "remark", "remark_dalay"])
 const PICK = {
   mat: { field: "mat", key: "mat", get: (r) => r.mat, label: "วัตถุดิบ" },
   mat_name: { field: "mat", key: "mat", get: (r) => r.mat, label: "วัตถุดิบ" },
+  // only the groups linked to the material of this row; the server also says how many other items share the same preparation (they change too)
+  rm_group_name: { field: "group", key: "rm_group_id", get: (r) => r.rm_group_id, label: "กลุ่มเวลา", perRow: true },
   code: { field: "prod", key: "prod_id", get: (r) => r.prod_id, label: "แผนผลิต" },
   doc_no: { field: "prod", key: "prod_id", get: (r) => r.prod_id, label: "แผนผลิต" },
   rmm_line_name: { field: "line", key: "rmm_line_name", get: (r) => r.rmm_line_name, label: "ไลน์" },
@@ -55,6 +57,7 @@ const EditCellDialog = ({ target, onClose, onSaved }) => {
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [shared, setShared] = useState(0);
 
   useEffect(() => {
     if (!target) return;
@@ -67,10 +70,12 @@ const EditCellDialog = ({ target, onClose, onSaved }) => {
     if (!target || !pick) return undefined;
     let alive = true;
     setLoadingOpt(true);
-    axios.get(`${API_URL}/api/sheet/edit-options`, { params: { field: pick.field } })
+    setShared(0);
+    axios.get(`${API_URL}/api/sheet/edit-options`, { params: pick.perRow ? { field: pick.field, mapping_id: row.mapping_id } : { field: pick.field } })
       .then((res) => {
         if (!alive) return;
         const list = res.data?.data ?? [];
+        setShared(Number(res.data?.shared) || 0);
         setOptions(list);
         const cur = list.find((o) => String(o.value) === String(oldRaw ?? ""));
         setPicked(cur || null);
@@ -142,6 +147,9 @@ const EditCellDialog = ({ target, onClose, onSaved }) => {
                 renderInput={(params) => <TextField {...params} size="small" label={`เลือก${pick.label} (พิมพ์เพื่อค้นหา)`} />}
               />
             )}
+
+            {pick?.perRow && !loadingOpt && !options.length && <Alert severity="warning" sx={{ py: 0 }}>วัตถุดิบนี้ยังไม่ได้ผูกกลุ่มเวลา (ตั้งที่ ตารางวัตถุดิบ ของ Supervisor)</Alert>}
+            {pick?.perRow && shared > 0 && <Alert severity="info" sx={{ py: 0 }}>{`อีก ${shared} รายการที่เตรียมมาด้วยกัน (ล็อตเดียวกัน) จะเปลี่ยนกลุ่มเวลาตามไปด้วย`}</Alert>}
 
             {isTime && (
               <Box sx={{ display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap" }}>

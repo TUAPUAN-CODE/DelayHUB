@@ -896,6 +896,8 @@ const EDIT_MAP = {
   batch: { t: "virt", kind: "batch" },
   mat: { t: "virt", kind: "mat", max: 50 },
   prod_id: { t: "virt", kind: "prod" },
+  // the time group (RMForProd.rm_group_id = the DBS standards): only a group linked to the material of the row (RawMatCookedGroup)
+  rm_group_id: { t: "virt", kind: "group" },
 };
 HIST_DATES.forEach((c) => { EDIT_MAP[c] = { t: "hist", kind: "date" }; });
 HIST_TEXT.forEach((c) => { EDIT_MAP[c] = { t: "hist", sql: () => sql.NVarChar(500) }; });
@@ -982,6 +984,10 @@ const sheetEditHandler = (opts = {}) => async (req, res) => {
         const n = Number(v);
         if (!Number.isInteger(n) || n <= 0) return res.status(400).json({ success: false, error: "แผนผลิตไม่ถูกต้อง" });
         v = n;
+      } else if (def.kind === "group") {
+        const n = Number(v);
+        if (!Number.isInteger(n) || n <= 0) return res.status(400).json({ success: false, error: "กลุ่มเวลาไม่ถูกต้อง" });
+        v = n;
       } else if (def.kind === "int") {
         const n = Number(v);
         if (!Number.isInteger(n) || n < 0 || n > 100000) return res.status(400).json({ success: false, error: `${c} ต้องเป็นจำนวนเต็ม 0-100000` });
@@ -1006,7 +1012,7 @@ const sheetEditHandler = (opts = {}) => async (req, res) => {
         if (v === "") v = null;
       }
       const clearTro = c === "tro_id" && body.allow_clear_tro === true; // only the page "ค้นหา mapping_id" asks for it (take the row off its trolley)
-      if (v === null && !clearTro && (def.kind === "mat" || def.kind === "prod" || c === "rmm_line_name" || c === "tro_id")) {
+      if (v === null && !clearTro && (def.kind === "mat" || def.kind === "prod" || def.kind === "group" || c === "rmm_line_name" || c === "tro_id")) {
         return res.status(400).json({ success: false, error: `${c} ต้องเลือกค่า (ล้างค่าไม่ได้)` });
       }
       todo.push({ col: c, def, value: v });
@@ -1032,7 +1038,7 @@ const sheetEditHandler = (opts = {}) => async (req, res) => {
       const cur = await new sql.Request(tx).input("id", sql.Int, mappingId).query(`
         SELECT rmm.mapping_id, rmm.dest, rmm.stay_place, rmm.tro_id, rmm.mix_code, rmm.rmm_line_name, rmm.tray_count, rmm.weight_RM,
                rmm.rm_status, rmm.rm_cold_status, -- the status columns of EDIT_MAP: without them the current value read back is empty and every edit of them was refused as "someone else edited it" (EDIT_CONFLICT)
-               pr.prod_id, pr.mat,
+               pr.prod_id, pr.mat, rmm.rmfp_id, rmf.rm_group_id,
                COALESCE(NULLIF(bx.batch_after, N''), NULLIF(CAST(rmm.production_batch AS NVARCHAR(200)), N''), NULLIF(CAST(rmf.batch AS NVARCHAR(200)), N'')) AS batch
         FROM TrolleyRMMapping rmm WITH (UPDLOCK, ROWLOCK)
         LEFT JOIN ProdRawMat pr WITH (NOLOCK) ON pr.prod_rm_id = rmm.tro_production_id
@@ -1235,6 +1241,21 @@ const sheetEditHandler = (opts = {}) => async (req, res) => {
         await new sql.Request(tx).input("id", sql.Int, mappingId).input("pr", sql.Int, prodRmId)
           .query("UPDATE TrolleyRMMapping SET tro_production_id = @pr WHERE mapping_id = @id");
       }
+      const groupSet = virtSets.find((x) => x.def.kind === "group");
+      if (groupSet) {
+        // RMForProd holds the group: every mapping made from the same RMForProd row (a lot split over trolleys) changes with it
+        if (!mapRow.rmfp_id) { await safeRollback(tx); return res.status(400).json({ success: false, error: "รายการนี้ไม่มีข้อมูลการเตรียม (RMForProd) จึงแก้กลุ่มเวลาไม่ได้" }); }
+        const linked = await new sql.Request(tx).input("m", sql.VarChar(50), String(nextMat || "")).input("g", sql.Int, groupSet.value).query(`
+          SELECT TOP 1 1 AS ok FROM RawMatCookedGroup rmcg WITH (NOLOCK)
+          JOIN RawMatGroup rmg WITH (NOLOCK) ON rmg.rm_group_id = rmcg.rm_group_id
+          WHERE rmcg.mat = @m AND rmcg.rm_group_id = @g`);
+        if (!linked.recordset.length) {
+          await safeRollback(tx);
+          return res.status(400).json({ success: false, error: "กลุ่มเวลานี้ไม่ได้ผูกกับวัตถุดิบของรายการ (ตั้งที่ ตารางวัตถุดิบ ของ Supervisor)" });
+        }
+        await new sql.Request(tx).input("r", sql.Int, mapRow.rmfp_id).input("g", sql.Int, groupSet.value)
+          .query("UPDATE RMForProd SET rm_group_id = @g WHERE rmfp_id = @r");
+      }
       const histSets = applied.filter((x) => x.def.t === "hist");
       if (histSets.length) {
         const r = new sql.Request(tx).input("hid", sql.Int, histId);
@@ -1256,7 +1277,7 @@ const sheetEditHandler = (opts = {}) => async (req, res) => {
       for (const it of applied) {
         await new sql.Request(tx)
           .input("mid", sql.Int, mappingId).input("hid", sql.Int, it.def.t === "hist" ? histId : null)
-          .input("tn", sql.NVarChar(40), it.def.t === "map" ? "TrolleyRMMapping" : it.def.t === "virt" ? (it.def.kind === "batch" ? "Batch" : "ProdRawMat") : "History").input("cn", sql.NVarChar(60), it.col)
+          .input("tn", sql.NVarChar(40), it.def.t === "map" ? "TrolleyRMMapping" : it.def.t === "virt" ? (it.def.kind === "batch" ? "Batch" : it.def.kind === "group" ? "RMForProd" : "ProdRawMat") : "History").input("cn", sql.NVarChar(60), it.col)
           .input("ov", sql.NVarChar(600), it.oldVal === null || it.oldVal === undefined ? null : String(it.oldVal).slice(0, 600))
           .input("nv", sql.NVarChar(600), it.value === null ? null : String(it.value).slice(0, 600))
           .input("rs", sql.NVarChar(300), reason || opts.defaultReason || null)
@@ -1613,6 +1634,27 @@ const optionCache = new Map(); // field -> { at, data } (5 minutes)
 router.get("/sheet/edit-options", async (req, res) => {
   try {
     const field = String(req.query.field || "");
+    if (field === "group") {
+      // the time groups linked to the material of one mapping + how many other mappings share its RMForProd row (they change too)
+      const mappingId = parseInt(req.query.mapping_id, 10);
+      if (Number.isNaN(mappingId) || mappingId <= 0) return res.status(400).json({ success: false, error: "ข้อมูลไม่ครบ (mapping_id)" });
+      const gpool = await connectToDatabase();
+      if (!gpool) return res.status(503).json({ success: false, error: "Database unavailable" });
+      const g = await gpool.request().input("id", sql.Int, mappingId).query(`
+        SELECT rmg.rm_group_id AS value, rmg.rm_group_name, rmg.prep_to_cold, rmg.cold_to_pack, rmg.prep_to_pack
+        FROM TrolleyRMMapping rmm WITH (NOLOCK)
+        JOIN ProdRawMat pr WITH (NOLOCK) ON pr.prod_rm_id = rmm.tro_production_id
+        JOIN RawMatCookedGroup rmcg WITH (NOLOCK) ON rmcg.mat = pr.mat
+        JOIN RawMatGroup rmg WITH (NOLOCK) ON rmg.rm_group_id = rmcg.rm_group_id
+        WHERE rmm.mapping_id = @id
+        ORDER BY rmg.rm_group_name;
+        SELECT COUNT(*) AS n FROM TrolleyRMMapping o WITH (NOLOCK)
+        JOIN TrolleyRMMapping rmm WITH (NOLOCK) ON rmm.rmfp_id = o.rmfp_id
+        WHERE rmm.mapping_id = @id AND o.mapping_id <> @id;`);
+      const hrs = (v) => (v === null || v === undefined ? "-" : Number(v));
+      const data = g.recordsets[0].map((r) => ({ value: r.value, label: `${r.rm_group_name || r.value} (เตรียม→เย็น ${hrs(r.prep_to_cold)} ชม. · เย็น→บรรจุ ${hrs(r.cold_to_pack)} ชม.)` }));
+      return res.json({ success: true, data, shared: g.recordsets[1][0]?.n ?? 0 });
+    }
     const def = OPTION_SQL[field];
     if (!def) return res.status(400).json({ success: false, error: "field ไม่ถูกต้อง" });
     const hit = optionCache.get(field);
