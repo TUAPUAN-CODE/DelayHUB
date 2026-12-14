@@ -908,5 +908,69 @@ router.get('/batch-report', async (req, res) => {
     }
 });
 
+
+// ── GET /api/traceback/pkg-usage?material_no=&batch_no= ─────────────────────────────────────────────
+// ค้นเอกสารรายงานการใช้บรรจุภัณฑ์ (F3QCSM21, status = done) ที่มี Material No. / Batch No. ตามที่ใส่ — ข้ามทุกวันที่ (เหมือนแท็บ "ประวัติ" ของ /packaging/UsePKG)
+// คืนเอกสารเต็มฉบับ (หัวเอกสาร + ทุกรายการ) พร้อม matches = รายการที่ตรงเงื่อนไข · ใส่ได้ตัวใดตัวหนึ่งหรือทั้งสอง (ทั้งสองต้องอยู่ในรายการเดียวกัน)
+const PKG_USAGE_MAX_DOCS = 500;
+router.get('/pkg-usage', async (req, res) => {
+    try {
+        const material = String(req.query.material_no ?? '').trim().slice(0, 100);
+        const batch = String(req.query.batch_no ?? '').trim().slice(0, 100);
+        if (!material && !batch) return res.status(400).json({ success: false, error: 'กรุณาระบุ Material No. หรือ Batch No. อย่างน้อย 1 อย่าง' });
+        const pool = await connectToDatabase();
+        if (!pool) return res.status(503).json({ success: false, error: 'Database unavailable' });
+
+        const like = (v) => `%${v.replace(/[\\%_[]/g, (c) => `\\${c}`)}%`;
+        const request = pool.request();
+        const conditions = ["r.status = 'done'"];
+        if (material) { request.input('material_no', sql.NVarChar(210), like(material)); conditions.push("d.material_no LIKE @material_no ESCAPE '\\'"); }
+        if (batch) { request.input('batch_no', sql.NVarChar(210), like(batch)); conditions.push("d.batch_no LIKE @batch_no ESCAPE '\\'"); }
+        const found = (await request.query(`
+          SELECT TOP 20000 r.report_id, d.detail_id, d.code, d.material_no, d.batch_no
+          FROM PackagingUsageReport r WITH (NOLOCK)
+          JOIN PackagingUsageDetail d WITH (NOLOCK) ON d.report_id = r.report_id
+          WHERE ${conditions.join(' AND ')}
+          ORDER BY r.report_date DESC, r.report_id DESC, d.detail_id ASC`)).recordset;
+
+        const matches = new Map();
+        found.forEach((m) => {
+            if (!matches.has(m.report_id)) matches.set(m.report_id, []);
+            matches.get(m.report_id).push({ detail_id: m.detail_id, code: m.code, material_no: m.material_no, batch_no: m.batch_no });
+        });
+        let ids = [...matches.keys()];
+        const capped = ids.length > PKG_USAGE_MAX_DOCS || found.length >= 20000;
+        ids = ids.slice(0, PKG_USAGE_MAX_DOCS);
+        if (!ids.length) return res.json({ success: true, data: { reports: [], capped: false } });
+
+        const ridText = ids.join(',');
+        const ridCond = "IN (SELECT TRY_CAST(value AS INT) FROM STRING_SPLIT(@rids, N','))";
+        const [hd, dt] = await Promise.all([
+            pool.request().input('rids', sql.NVarChar(sql.MAX), ridText).query(`
+          SELECT r.report_id, CONVERT(VARCHAR(10), r.report_date, 120) AS report_date, r.shift, r.plant, r.package_type,
+                 r.reported_by, r.qc_supervisor, r.line_name, r.machine_name, r.status,
+                 CONVERT(VARCHAR(16), r.created_at, 120) AS created_at
+          FROM PackagingUsageReport r WITH (NOLOCK) WHERE r.report_id ${ridCond}`),
+            pool.request().input('rids', sql.NVarChar(sql.MAX), ridText).query(`
+          SELECT d.detail_id, d.report_id, d.code, d.material_no, d.lot_no, d.box_no, d.batch_no, d.hu_no, d.qty, d.ink, d.roll_no, d.side,
+                 CONVERT(VARCHAR(19), d.produce_date, 120) AS produce_date, CONVERT(VARCHAR(10), d.receive_date, 120) AS receive_date,
+                 CONVERT(VARCHAR(19), d.start_time, 120) AS start_time, CONVERT(VARCHAR(19), d.stop_time, 120) AS stop_time,
+                 d.qty_received, d.qty_used, d.qty_damaged, d.qty_remaining, d.remark
+          FROM PackagingUsageDetail d WITH (NOLOCK) WHERE d.report_id ${ridCond}
+          ORDER BY d.report_id, d.detail_id`),
+        ]);
+        const det = new Map();
+        dt.recordset.forEach((x) => { if (!det.has(x.report_id)) det.set(x.report_id, []); det.get(x.report_id).push(x); });
+        const order = new Map(ids.map((id, i) => [id, i]));
+        const reports = hd.recordset
+            .map((h) => ({ ...h, details: det.get(h.report_id) || [], matches: matches.get(h.report_id) || [] }))
+            .sort((a, b) => order.get(a.report_id) - order.get(b.report_id));   // newest document first (the order of the search)
+        res.json({ success: true, data: { reports, capped } });
+    } catch (err) {
+        console.error('❌ [traceback/pkg-usage]', err);
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 module.exports = router;
 module.exports.decodeBatches = decodeBatches;

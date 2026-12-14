@@ -1,0 +1,106 @@
+import { useCallback, useMemo, useState } from 'react';
+import axios from 'axios';
+import { Btn, Field, Spinner } from './TraceAtoms';
+import { T, inputCss } from './tracebackUI';
+import { fmtDay } from './tracebackCore';
+import { exportReportExcel, exportReportPdf } from './batchReportExport';
+import { DataTable, PkgDocDialog } from './BatchReportParts';
+import { linkBtn, box } from './batchReportStyle';
+
+const API_URL = import.meta.env.VITE_API_URL;
+const SHOW_HITS = 3;   // matched lines shown in the table (the rest: "… +n")
+
+const COLUMNS = [
+  { key: 'no', label: '#', value: (r) => r.no },
+  { key: 'report_date', label: 'วันที่', value: (r) => (r.report_date ? fmtDay(r.report_date) : '—') },
+  { key: 'shift', label: 'กะ', value: (r) => r.shift || '—' },
+  { key: 'plant', label: 'โรงผลิต', value: (r) => r.plant || '—' },
+  { key: 'package_type', label: 'บรรจุภัณฑ์', value: (r) => r.package_type || '—' },
+  { key: 'line_name', label: 'Line', value: (r) => r.line_name || '—' },
+  { key: 'code', label: 'Code', value: (r) => r.codes || '—' },
+  { key: 'reported_by', label: 'รายงานโดย', value: (r) => r.reported_by || '—' },
+  { key: 'qc_supervisor', label: 'QC Supervisor', value: (r) => r.qc_supervisor || '—' },
+  { key: 'hits', label: 'รายการที่ตรง (Material / Batch)', value: (r) => r.hits.join(' ') },
+];
+
+const condText = (material, batch) => [material && `Material No. ${material}`, batch && `Batch No. ${batch}`].filter(Boolean).join(' · ');
+
+/**
+ * แท็บ "รายงานการใช้บรรจุภัณฑ์": ค้นด้วย Material No. / Batch No. (ไม่ต้องเลือกวันที่) → ทุกเอกสารรายงานการใช้บรรจุภัณฑ์ (F3QCSM21) ที่มีข้อมูลนี้
+ * แสดงเป็นตารางแบบหน้าประวัติ (กดแถวเพื่อเปิดเอกสารเต็มฉบับ) · Export Excel = 1 เอกสาร 1 Sheet (+ Sheet รายการเอกสาร) · Export PDF = 1 เอกสารต่อ 1 หน้า
+ */
+const PkgUsageView = () => {
+  const [material, setMaterial] = useState('');
+  const [batch, setBatch] = useState('');
+  const [state, setState] = useState({ reports: null, loading: false, error: '', capped: false, cond: '' });
+  const [doc, setDoc] = useState(null);
+  const [busy, setBusy] = useState('');
+
+  const search = useCallback(async () => {
+    const m = material.trim();
+    const b = batch.trim();
+    if (!m && !b) { setState({ reports: null, loading: false, error: 'กรุณาใส่ Material No. หรือ Batch No. อย่างน้อย 1 อย่าง', capped: false, cond: '' }); return; }
+    setState((s) => ({ ...s, loading: true, error: '' }));
+    try {
+      const res = await axios.get(`${API_URL}/api/traceback/pkg-usage`, { params: { material_no: m || undefined, batch_no: b || undefined } });
+      if (!res.data?.success) throw new Error(res.data?.error || 'ค้นหาไม่สำเร็จ');
+      setState({ reports: res.data.data.reports || [], loading: false, error: '', capped: !!res.data.data.capped, cond: condText(m, b) });
+    } catch (e) {
+      console.error('pkg-usage error:', e);
+      setState({ reports: null, loading: false, error: e.response?.data?.error || e.message || 'ค้นหาไม่สำเร็จ', capped: false, cond: '' });
+    }
+  }, [material, batch]);
+  const reset = () => { setMaterial(''); setBatch(''); setState({ reports: null, loading: false, error: '', capped: false, cond: '' }); };
+  const onKey = (e) => { if (e.key === 'Enter') search(); };
+
+  const rows = useMemo(() => (state.reports || []).map((p, i) => {
+    const hits = (p.matches || []).map((m) => `${m.material_no || '-'} / ${m.batch_no || '-'}`);
+    return {
+      ...p, no: i + 1, codes: [...new Set(p.details.map((x) => x.code).filter(Boolean))].join(', '),
+      hits: hits.length > SHOW_HITS ? [...hits.slice(0, SHOW_HITS), `… +${hits.length - SHOW_HITS}`] : hits,
+    };
+  }), [state.reports]);
+  const model = useMemo(() => ({ rows: [], docs: [], reports: rows, settings: {}, cond: state.cond }), [rows, state.cond]);
+
+  const run = async (key, fn) => {
+    setBusy(key);
+    try { await fn(); } catch (e) { console.error('export error:', e); alert(`ส่งออกไม่สำเร็จ: ${e.message}`); } finally { setBusy(''); }
+  };
+  const cell = (c, r) => {
+    if (c.key === 'hits') return <div>{r.hits.map((h, i) => <div key={i} style={{ fontSize: 12 }}>{h}</div>)}</div>;
+    if (c.key === 'no') return <button type="button" style={linkBtn} onClick={() => setDoc(r)} title="เปิดเอกสารเต็มฉบับ">{r.no}</button>;
+    return undefined;
+  };
+
+  return (
+    <div>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 10 }}>
+        <Field label="Material No." width={220}><input value={material} onChange={(e) => setMaterial(e.target.value)} onKeyDown={onKey} placeholder="เช่น 55JKSPMANN02" style={inputCss} aria-label="Material No." /></Field>
+        <Field label="Batch No." width={220}><input value={batch} onChange={(e) => setBatch(e.target.value)} onKeyDown={onKey} placeholder="เช่น GUA9LANN11" style={inputCss} aria-label="Batch No." /></Field>
+        <Btn onClick={search} disabled={state.loading}>ค้นหาเอกสาร</Btn>
+        <Btn variant="ghost" onClick={reset}>ล้าง</Btn>
+      </div>
+      <div style={{ fontSize: 12, color: T.text2, marginBottom: 10 }}>ค้นด้วย Material No. / Batch No. ได้เลย ไม่ต้องเลือกวันที่ — แสดงทุกเอกสารรายงานการใช้บรรจุภัณฑ์ที่มีข้อมูลนี้ (ทุกวัน) · กดเลขลำดับเพื่อดูเอกสารเต็มฉบับ</div>
+
+      {state.loading && <div style={{ padding: 18, display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, color: T.text2 }}><Spinner size={16} />กำลังค้นหา...</div>}
+      {state.error && <div style={{ padding: '8px 2px', color: T.bad, fontSize: 13 }}>{state.error}</div>}
+      {state.capped && <div style={{ padding: '4px 2px', color: T.orange, fontSize: 12.5 }}>ผลลัพธ์ถึงเพดาน แสดงเฉพาะเอกสารล่าสุดส่วนแรก — เพิ่มเงื่อนไขให้แคบลง</div>}
+      {state.reports && !state.loading && (rows.length ? (
+        <>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: T.text }}>{`พบ ${rows.length} เอกสาร`}</div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <Btn disabled={!!busy} onClick={() => run('x', () => exportReportExcel(model, { index: true, pkg: true }, 'รายงานการใช้บรรจุภัณฑ์'))} title="1 เอกสาร 1 Sheet (+ Sheet รายการเอกสาร)">{busy === 'x' ? <Spinner size={14} /> : null}Export Excel</Btn>
+              <Btn disabled={!!busy} onClick={() => run('p', () => exportReportPdf(model, { pkg: true }, 'รายงานการใช้บรรจุภัณฑ์'))} title="1 เอกสารต่อ 1 หน้า (ฟอร์ม F3QCSM21)">{busy === 'p' ? <Spinner size={14} /> : null}Export PDF</Btn>
+            </div>
+          </div>
+          <DataTable cols={COLUMNS} rows={rows} rowKey={(r) => r.report_id} cell={cell} maxHeight={620} />
+        </>
+      ) : <div style={box}>ไม่พบเอกสารที่มีข้อมูลนี้</div>)}
+
+      <PkgDocDialog doc={doc} model={model} onClose={() => setDoc(null)} />
+    </div>
+  );
+};
+
+export default PkgUsageView;

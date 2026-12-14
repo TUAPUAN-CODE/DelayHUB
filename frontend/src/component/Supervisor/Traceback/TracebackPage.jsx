@@ -5,6 +5,7 @@ import Buttom from "../../Layout/Buttom";
 import ProductionLineDelayDashboard from "./Asset/ProductionLineDelayDashboard";
 import ForwardTrace from "./Asset/ForwardTrace";
 import SearchPanel from "./Asset/SearchPanel";
+import PkgUsageView from "./Asset/PkgUsageView";
 import TracebackDetailView from "./Asset/TracebackDetailView";
 import BatchPairsView from "./Asset/BatchPairsView";
 import CodeFishView from "./Asset/CodeFishView";
@@ -27,6 +28,7 @@ const API_URL = import.meta.env.VITE_API_URL;
 const TABS = [
   { value: "pairs", label: "Batch ตั้งต้น ↔ 2X" },
   { value: "report", label: "รายงาน Batch" },
+  { value: "pkgusage", label: "รายงานการใช้บรรจุภัณฑ์" },
   { value: "fish", label: "Code ใช้ปลากี่ Batch" },
   { value: "docs", label: "เอกสารการผลิตที่ใช้" },
   { value: "forward", label: "ปลายทางของ Batch / Lot" },
@@ -142,6 +144,10 @@ const TracebackPage = () => {
           <div style={show("report")}>
             {searchVer === 0 && <div style={{ padding: 18, fontSize: 13, color: T.text2, border: `1px dashed ${T.blueLine}`, borderRadius: 12, textAlign: "center" }}>ใส่ Batch (หลาย Batch ได้) หรือเงื่อนไขอื่น แล้วกดค้นหา</div>}
             <BatchReportView ref={reportRef} form={form} />
+          </div>
+
+          <div style={show("pkgusage")}>
+            <PkgUsageView />
           </div>
 
           <div style={show("docs")}>

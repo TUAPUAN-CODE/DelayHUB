@@ -10,6 +10,7 @@ import { fillSheet, setCell, ROWS_PER_PAGE, FIRST_ROW, normalizeDataFonts } from
 import { toReportRow, visibleColumns } from './batchReport';
 
 const MAIN_SHEET = 'หน้าหลัก';
+const INDEX_SHEET = 'รายการเอกสาร';   // the list of the packaging documents (tab "รายงานการใช้บรรจุภัณฑ์"): the first sheet, every document sheet links back to it
 const NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 // eslint-disable-next-line no-control-regex
@@ -93,7 +94,7 @@ const widthOf = (header, body, min = 8, max = 40) => header.map((h, i) => {
 
 /* ═══ sheet names ════════════════════════════════════════════════════════ */
 const nameMaker = () => {
-  const used = new Set(['ตาราง delay (2)', 'ตาราง delay', MAIN_SHEET.toLowerCase()]);
+  const used = new Set(['ตาราง delay (2)', 'ตาราง delay', MAIN_SHEET.toLowerCase(), INDEX_SHEET.toLowerCase()]);
   return (raw) => {
     const base = String(raw).replace(/[\\/?*[\]:']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || 'Sheet';
     let name = base; let n = 2;
@@ -173,6 +174,23 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
   const pkgPlan = (parts.pkg ? reports : []).map((p) => ({ p, name: makeName(`PKG ${p.report_id} ${p.line_name || ''}`) }));
   const pkgNameOf = new Map(pkgPlan.map((x) => [x.p.report_id, x.name]));
 
+  /* ── รายการเอกสารบรรจุภัณฑ์ (แท็บ "รายงานการใช้บรรจุภัณฑ์"): ตารางเหมือนหน้าประวัติ — กดเลขที่เอกสารเพื่อไปที่ Sheet ของเอกสารนั้น ── */
+  if (parts.index && pkgPlan.length) {
+    const header = ['เลขที่เอกสาร', 'วันที่', 'กะ', 'โรงผลิต', 'บรรจุภัณฑ์', 'Line', 'Code', 'รายงานโดย', 'QC Supervisor', 'รายการที่ตรง (Material / Batch)'];
+    const body = pkgPlan.map(({ p, name }) => {
+      const codes = [...new Set(p.details.map((x) => x.code).filter(Boolean))].join(', ');
+      const hits = (p.matches || []).map((m) => `${m.material_no || '-'} / ${m.batch_no || '-'}`).join('\n');
+      return [
+        { v: p.report_id, s: st.link, link: { sheet: name, ref: 'A1' } }, p.report_date || '', p.shift || '', p.plant || '', p.package_type || '', p.line_name || '', codes,
+        p.reported_by || '', p.qc_supervisor || '', hits,
+      ].map((c) => (c && typeof c === 'object' ? c : { v: c, s: st.cell }));
+    });
+    const sheetRows = [[{ v: 'รายงานการใช้บรรจุภัณฑ์ (F3QCSM21)', s: st.title }], [{ v: cond || '', s: st.bold }], [], header.map((h) => ({ v: h, s: st.head })), ...body];
+    addSheet(INDEX_SHEET, plainSheet({
+      rows: sheetRows, cols: widthOf(header, body), freeze: 4, merges: ['A1:J1', 'A2:J2'], filter: `A4:J${4 + body.length}`,
+    }));
+  }
+
   /* ── หน้าหลัก ── */
   if (parts.main) {
     const cols = visibleColumns('main', settings);
@@ -245,7 +263,7 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
         sigMerges.push(`${colName(g.a)}${nameRow}:${colName(g.b)}${nameRow}`, `${colName(g.a)}${nameRow + 2}:${colName(g.b)}${nameRow + 2}`);
       });
       const rowsOut = [
-        [parts.main ? { v: '← กลับหน้าหลัก', s: st.linkAlone, link: { sheet: MAIN_SHEET, ref: 'A1' } } : null],
+        [parts.main || parts.index ? { v: parts.main ? '← กลับหน้าหลัก' : '← กลับรายการเอกสาร', s: st.linkAlone, link: { sheet: parts.main ? MAIN_SHEET : INDEX_SHEET, ref: 'A1' } } : null],
         [{ v: 'บริษัท ไอ-เทล คอร์ปอเรชั่น จำกัด (มหาชน)', s: st.boldCenter }],
         [...Array(n - 1).fill(null), { v: 'หมายเลขเอกสาร:  F3QCSM21', s: st.right }],
         [{ v: 'รายงานการใช้บรรจุภัณฑ์', s: st.title }],
