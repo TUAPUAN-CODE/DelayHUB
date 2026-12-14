@@ -12,7 +12,7 @@ import { toReportRow, visibleColumns } from './batchReport';
 const MAIN_SHEET = 'หน้าหลัก';
 const PRODUCT_SHEET = 'ผลิตภัณฑ์ที่ใช้';   // FORWARD: the products made while the packaging was in use (tab "รายงานการใช้บรรจุภัณฑ์")
 const INDEX_SHEET = 'รายการเอกสาร';   // the list of the packaging documents (tab "รายงานการใช้บรรจุภัณฑ์"): the first sheet, every document sheet links back to it
-const MES_SHEET = 'เอกสาร QC (MES)';   // the index of the QC documents of the MES (tab "เอกสาร QC (MES)")
+const MES_SHEET = 'เอกสารรับเข้า';   // the index of the QC documents of the MES (tab "เอกสารรับเข้า")
 const NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 // eslint-disable-next-line no-control-regex
@@ -226,7 +226,7 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
       if (link) return { v: text, s: st.link, link };
       return { v: c.num && text !== '' && !Number.isNaN(Number(text)) ? Number(text) : text, s: c.num ? st.num : st.cell };
     }));
-    const mesLink = mesPlan.length ? { v: `เอกสาร QC (MES) ${mesPlan.length} ฉบับ →`, s: st.linkAlone, link: { sheet: MES_SHEET, ref: 'A1' } } : null;
+    const mesLink = mesPlan.length ? { v: `เอกสารรับเข้า ${mesPlan.length} ฉบับ →`, s: st.linkAlone, link: { sheet: MES_SHEET, ref: 'A1' } } : null;
     const sheetRows = [[{ v: 'รายงานสอบกลับตาม Batch', s: st.title }], [{ v: cond || '', s: st.bold }], [mesLink], header.map((h) => ({ v: h, s: st.head })), ...body];
     const last = colName(Math.max(cols.length - 1, 0));
     addSheet(MAIN_SHEET, plainSheet({
@@ -235,7 +235,7 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
     }));
   }
 
-  /* ── เอกสาร QC (MES): รายการ + 1 Sheet ต่อเอกสาร × ล็อต (หัวเอกสาร / ตาราง / ท้ายเอกสารตามเอกสารในแท็บ "เอกสาร QC (MES)") ── */
+  /* ── เอกสารรับเข้า: รายการ + 1 Sheet ต่อเอกสาร × ล็อต (หัวเอกสาร / ตาราง / ท้ายเอกสารตามเอกสารในแท็บ "เอกสารรับเข้า") ── */
   if (mesPlan.length) {
     const back = parts.main ? { v: BACK_TEXT, s: st.linkAlone, link: { sheet: MAIN_SHEET, ref: 'A1' } } : null;
     const header = ['เอกสาร', 'ชื่อเอกสาร', 'ล็อตตรวจรับ', 'Batch', 'Material', 'ไม่ผ่าน (รายการ)'];
@@ -243,7 +243,7 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
       { v: x.doc.code || x.doc.title, s: st.link, link: { sheet: x.name, ref: 'A1' } }, x.doc.title, x.lot?.InspectionLot || '', x.lot?.Batch || '', x.lot?.MaterialNumber || '', x.m.stats?.fail || 0,
     ].map((c) => (c && typeof c === 'object' ? c : { v: c ?? '', s: typeof c === 'number' ? st.num : st.cell })));
     addSheet(MES_SHEET, plainSheet({
-      rows: [[{ v: 'เอกสาร QC จากระบบ MES', s: st.title }], [{ v: cond || '', s: st.bold }], [back], header.map((h) => ({ v: h, s: st.head })), ...body],
+      rows: [[{ v: 'เอกสารรับเข้าจากระบบ MES', s: st.title }], [{ v: cond || '', s: st.bold }], [back], header.map((h) => ({ v: h, s: st.head })), ...body],
       cols: widthOf(header, body), freeze: 4, merges: ['A1:F1', 'A2:F2'], filter: `A4:F${4 + body.length}`,
     }));
     mesPlan.forEach(({ m, name }) => {
