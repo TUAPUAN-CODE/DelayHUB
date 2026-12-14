@@ -23,8 +23,7 @@ import { scopeFromParams, readRecent } from "./Asset/tracebackCore";
 const TABS = [
   { value: "report", label: "รายงาน Batch" },
   { value: "pkgusage", label: "รายงานการใช้บรรจุภัณฑ์" },
-  { value: "mesdoc", label: "เอกสาร QC (MES)" },
-  { value: "forward", label: "ปลายทางของ Batch / Lot" },
+  // hidden for now (the views stay in the code): { value: "mesdoc", label: "เอกสาร QC (MES)" }, { value: "forward", label: "ปลายทางของ Batch / Lot" }
 ];
 
 const TracebackPage = () => {
@@ -43,7 +42,7 @@ const TracebackPage = () => {
   const [form, setForm] = useState(() => makeForm("backward", fromForwardLink ? { trace: (params.get("code") || "").split(",").join(" ") } : {}));
   const formRef = useRef(form);
   formRef.current = form;
-  const [tab, setTab] = useState(fromForwardLink ? "forward" : "report");
+  const [tab, setTab] = useState("report");
   const [searchVer, setSearchVer] = useState(fromForwardLink ? 1 : 0);   // +1 at every press of ค้นหา
   const ran = useRef({});                                                // tab group -> the searchVer it was searched for
   const fwdRef = useRef(null);
