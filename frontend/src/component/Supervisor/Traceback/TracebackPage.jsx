@@ -4,6 +4,7 @@ import Buttom from "../../Layout/Buttom";
 import ForwardTrace from "./Asset/ForwardTrace";
 import SearchPanel from "./Asset/SearchPanel";
 import PkgUsageView from "./Asset/PkgUsageView";
+import IngUsageView from "./Asset/IngUsageView";
 import TracebackDetailView from "./Asset/TracebackDetailView";
 import BatchReportView from "./Asset/BatchReportView";
 import MesDocView from "./Asset/MesDocView";
@@ -16,6 +17,7 @@ import { scopeFromParams, readRecent } from "./Asset/tracebackCore";
 // /sup/Traceback — ONE page, ONE search form (SearchPanel): put as many conditions as you like (Batch ตั้งต้น / 2X / Lot, Mat, Code, document, line, dates — all optional),
 // press ค้นหา, and read the result in the view you need (the tabs share the same conditions; a tab searches when it is opened after a new search):
 //   report  : the report of the Batches (TB-1, TB-2 … one row per Mat × production day) + its Delay report + the packaging documents, Excel / PDF
+//   ingusage: FORWARD from a chemical / ingredient Batch: WC baskets -> WONo -> the PFCM raw-material rows that recorded that WONo (Asset/IngUsageView.jsx)
 //   mesdoc  : the QC receiving documents of MES (WISEUP) for the Batches — preview + Excel / PDF (Asset/MesDocView.jsx, mesDocs.js)
 //   forward : where the Batch / Lot went next (needs a Batch / Lot)
 //   ?doc_no=&code= opens that document's sheet · ?scope=1&code=&batch=&line=… the sheet of a filter · ?code=&type= opens the forward tab with that code
@@ -23,6 +25,7 @@ import { scopeFromParams, readRecent } from "./Asset/tracebackCore";
 const TABS = [
   { value: "report", label: "รายงาน Batch" },
   { value: "pkgusage", label: "รายงานการใช้บรรจุภัณฑ์" },
+  { value: "ingusage", label: "รายงานการใช้เคมี / ส่วนผสม" },
   // hidden for now (the views stay in the code): { value: "mesdoc", label: "เอกสาร QC (MES)" }, { value: "forward", label: "ปลายทางของ Batch / Lot" }
 ];
 
@@ -48,6 +51,7 @@ const TracebackPage = () => {
   const fwdRef = useRef(null);
   const reportRef = useRef(null);
   const pkgRef = useRef(null);
+  const ingRef = useRef(null);
   const mesRef = useRef(null);
   const [recentTick, setRecentTick] = useState(0);
   const recent = useMemo(() => readRecent().filter((r) => r.kind === "fwd"), [recentTick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -60,6 +64,7 @@ const TracebackPage = () => {
     ran.current[group] = searchVer;
     if (group === "report") reportRef.current?.search();
     else if (group === "pkgusage") pkgRef.current?.search();
+    else if (group === "ingusage") ingRef.current?.search();
     else if (group === "mesdoc") mesRef.current?.search();
     else if (group === "forward" && traceCodes(formRef.current).length) fwdRef.current?.search();
   }, [tab, searchVer]);
@@ -67,7 +72,7 @@ const TracebackPage = () => {
   const onSearch = () => { setRecord(null); ran.current = {}; setSearchVer((v) => v + 1); };
   const onReset = () => {
     setRecord(null); ran.current = {}; setSearchVer(0); setForm(makeForm("backward"));
-    fwdRef.current?.reset(); reportRef.current?.reset(); pkgRef.current?.reset(); mesRef.current?.reset();
+    fwdRef.current?.reset(); reportRef.current?.reset(); pkgRef.current?.reset(); ingRef.current?.reset(); mesRef.current?.reset();
   };
 
   // a recent search: the code(s) go back into the box and the search runs at once
@@ -110,6 +115,11 @@ const TracebackPage = () => {
           <div style={show("pkgusage")}>
             {searchVer === 0 && <div style={{ padding: 18, fontSize: 13, color: T.text2, border: `1px dashed ${T.blueLine}`, borderRadius: 12, textAlign: "center" }}>ใส่ Batch / Lot บรรจุภัณฑ์ (หลายตัวได้) หรือรหัสวัตถุดิบ (Mat) ในช่องค้นหาด้านบน แล้วกดค้นหา — วันที่ไม่ใส่ก็ได้</div>}
             <PkgUsageView ref={pkgRef} form={form} />
+          </div>
+
+          <div style={show("ingusage")}>
+            {searchVer === 0 && <div style={{ padding: 18, fontSize: 13, color: T.text2, border: `1px dashed ${T.blueLine}`, borderRadius: 12, textAlign: "center" }}>ใส่ Batch ของเคมี / ส่วนผสม (หลายตัวได้) ในช่องค้นหาด้านบน แล้วกดค้นหา — ดูว่า WO ไหนและวัตถุดิบรายการไหนใช้ Batch นี้</div>}
+            <IngUsageView ref={ingRef} form={form} />
           </div>
 
           <div style={show("mesdoc")}>

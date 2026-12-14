@@ -7,6 +7,7 @@ import { fmtDay, fmtDT, factoryDay } from './tracebackCore';
 import { exportReportExcel, exportReportPdf } from './batchReportExport';
 import { DataTable, PkgDocDialog } from './BatchReportParts';
 import { linkBtn, box } from './batchReportStyle';
+import WoDetailDialog from './WoDetailDialog';
 
 const API_URL = import.meta.env.VITE_API_URL;
 const SHOW_HITS = 3;   // matched lines shown in the table (the rest: "… +n")
@@ -29,6 +30,10 @@ const PRODUCT_COLUMNS = [
   { key: 'no', label: '#', value: (r) => r.no },
   { key: 'product_code', label: 'Product Code', value: (r) => r.product_code || '—' },
   { key: 'batch', label: 'Batch', value: (r) => r.batch || '—', mono: true },
+  { key: 'mat', label: 'Mat', value: (r) => r.mat || '—' },
+  { key: 'mat_name', label: 'วัตถุดิบ', value: (r) => r.mat_name || '—', wrap: true },
+  { key: 'batch_before', label: 'Batch ตั้งต้น', value: (r) => r.batch_before || '—', mono: true },
+  { key: 'wo', label: 'WO ส่วนผสม / เคมี', value: (r) => r.woText || '—', wrap: true },
   { key: 'prod_date', label: 'Production date', value: (r) => r.prod_date },
   { key: 'line', label: 'Line', value: (r) => r.line || '—' },
   { key: 'used', label: 'Used time (Begin - End)', value: (r) => r.used },
@@ -38,8 +43,10 @@ const PRODUCT_COLUMNS = [
 const hm = (ts) => String(ts || '').slice(11, 16);
 const usedText = (a, b) => (!a ? '—' : String(a).slice(0, 10) === String(b || '').slice(0, 10) ? `${fmtDT(a)} - ${hm(b)}` : `${fmtDT(a)} - ${fmtDT(b)}`);
 
-/** the products of the endpoint -> one row per (product, batch, production day, line, document, used time) */
-const buildProducts = (products, reports) => {
+/** the products of the endpoint -> one row per (product, batch, raw material, production day, line, document, used time) + the ingredient WOs of its mappings */
+const buildProducts = (products, reports, wos) => {
+  const woOf = new Map();
+  (wos || []).forEach((w) => { if (!woOf.has(w.mapping_id)) woOf.set(w.mapping_id, []); woOf.get(w.mapping_id).push(w); });
   const detail = new Map();
   reports.forEach((r) => r.details.forEach((d) => detail.set(d.detail_id, d)));
   const groups = new Map();
@@ -47,15 +54,24 @@ const buildProducts = (products, reports) => {
     const d = detail.get(x.detail_id);
     if (!d) return;
     const day = factoryDay(x.pack_date);
-    const k = [x.product_code, x.batch, day, x.line, x.report_id, d.start_time, d.stop_time].join('\u0000');
+    const k = [x.product_code, x.batch, x.mat, x.batch_before, day, x.line, x.report_id, d.start_time, d.stop_time].join('\u0000');
     if (!groups.has(k)) {
       groups.set(k, {
-        product_code: x.product_code || '', batch: x.batch || '', day, prod_date: day ? fmtDay(day) : '—', line: x.line || '', report_id: x.report_id,
+        product_code: x.product_code || '', batch: x.batch || '', mat: x.mat || '', mat_name: x.mat_name || '', batch_before: x.batch_before || '', wos: new Map(), day, prod_date: day ? fmtDay(day) : '—', line: x.line || '', report_id: x.report_id,
         start: d.start_time, used: usedText(d.start_time, d.stop_time), matched: `${d.material_no || '-'} / ${d.batch_no || '-'}`,
       });
     }
+    (woOf.get(x.mapping_id) || []).forEach((w) => {
+      const g = groups.get(k).wos;
+      if (!g.has(w.wo_no)) g.set(w.wo_no, new Set());
+      g.get(w.wo_no).add(w.basket_from == null ? 'ทั้ง WO' : w.basket_to == null || w.basket_to === w.basket_from ? `B${w.basket_from}` : `B${w.basket_from}-${w.basket_to}`);
+    });
   });
   return [...groups.values()]
+    .map((r) => {
+      const list = [...r.wos.entries()].map(([wo_no, ranges]) => ({ wo_no, ranges: [...ranges] })).sort((a, b) => a.wo_no.localeCompare(b.wo_no));
+      return { ...r, wos: list, woText: list.map((w) => w.wo_no).join(', ') };
+    })
     .sort((a, b) => (b.day || '').localeCompare(a.day || '') || String(b.start).localeCompare(String(a.start)) || a.product_code.localeCompare(b.product_code))
     .map((r, i) => ({ ...r, no: i + 1 }));
 };
@@ -81,6 +97,7 @@ const PkgUsageView = forwardRef(({ form }, ref) => {
   const [doc, setDoc] = useState(null);
   const [view, setView] = useState('docs');
   const [busy, setBusy] = useState('');
+  const [woRow, setWoRow] = useState(null);
 
   const search = useCallback(async () => {
     const f = formRef.current;
@@ -96,7 +113,7 @@ const PkgUsageView = forwardRef(({ form }, ref) => {
         },
       });
       if (!res.data?.success) throw new Error(res.data?.error || 'ค้นหาไม่สำเร็จ');
-      setState({ reports: res.data.data.reports || [], products: res.data.data.products || [], productsError: res.data.data.errors?.products || '', loading: false, error: '', capped: !!res.data.data.capped, cond: condText(f) });
+      setState({ reports: res.data.data.reports || [], products: res.data.data.products || [], wos: res.data.data.wos || [], productsError: res.data.data.errors?.products || '', loading: false, error: '', capped: !!res.data.data.capped, cond: condText(f) });
       setView('docs');
     } catch (e) {
       console.error('pkg-usage error:', e);
@@ -112,7 +129,7 @@ const PkgUsageView = forwardRef(({ form }, ref) => {
       hits: hits.length > SHOW_HITS ? [...hits.slice(0, SHOW_HITS), `… +${hits.length - SHOW_HITS}`] : hits,
     };
   }), [state.reports]);
-  const products = useMemo(() => buildProducts(state.products, rows), [state.products, rows]);
+  const products = useMemo(() => buildProducts(state.products, rows, state.wos), [state.products, rows, state.wos]);
   const model = useMemo(() => ({ rows: [], docs: [], reports: rows, products, settings: {}, cond: state.cond }), [rows, products, state.cond]);
 
   const run = async (key, fn) => {
@@ -120,6 +137,7 @@ const PkgUsageView = forwardRef(({ form }, ref) => {
     try { await fn(); } catch (e) { console.error('export error:', e); alert(`ส่งออกไม่สำเร็จ: ${e.message}`); } finally { setBusy(''); }
   };
   const cell = (c, r) => {
+    if (c.key === 'wo') return r.wos?.length ? <button type="button" style={linkBtn} onClick={() => setWoRow(r)} title="ดูเคมี / ส่วนผสมของ WO">{r.woText}</button> : '—';
     if (c.key === 'hits') return <div>{r.hits.map((h, i) => <div key={i} style={{ fontSize: 12 }}>{h}</div>)}</div>;
     if (c.key === 'report_id') return <button type="button" style={linkBtn} onClick={() => setDoc(rows.find((x) => x.report_id === r.report_id) || null)} title="เปิดเอกสารอ้างอิง">{r.report_id}</button>;
     if (c.key === 'no' && r.hits === undefined) return r.no;
@@ -159,6 +177,7 @@ const PkgUsageView = forwardRef(({ form }, ref) => {
       ) : <div style={box}>ไม่พบเอกสารที่มีข้อมูลนี้</div>)}
 
       <PkgDocDialog doc={doc} model={model} onClose={() => setDoc(null)} />
+      <WoDetailDialog wos={woRow?.wos} title={woRow ? `${woRow.product_code} ${woRow.mat || ''}` : ''} onClose={() => setWoRow(null)} />
     </div>
   );
 });

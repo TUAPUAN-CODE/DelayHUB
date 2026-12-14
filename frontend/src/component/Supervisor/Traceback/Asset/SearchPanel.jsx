@@ -57,7 +57,7 @@ const SearchPanel = ({ form, setForm, onSearch, onReset, loading, recent = [], o
       {/* แถว 1: ปุ่มทิศทาง · รหัสรุ่น / Lot (หลายรหัสคั่นด้วย , หรือเว้นวรรค ค้นทุกประเภทเสมอ) · ค้นหา + ล้างเงื่อนไข ติดกัน */}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <div style={{ flex: '1 1 320px', minWidth: 240 }}>
-          <label style={lbl}>Batch (ตั้งต้น หรือ 2X) / Lot บรรจุภัณฑ์</label>
+          <label style={lbl}>Batch (ตั้งต้น หรือ 2X) / Lot บรรจุภัณฑ์ / Batch เคมี</label>
           <input value={form.trace} onChange={e => set('trace', e.target.value.toUpperCase())} onKeyDown={enter} onPaste={onPaste}
             placeholder="สแกน / พิมพ์ / วางหลาย Batch พร้อมกัน (คั่นด้วย , เว้นวรรค หรือขึ้นบรรทัดใหม่) หรือเว้นว่างแล้วใช้เงื่อนไขด้านล่าง"
             aria-label="รหัสรุ่นหรือ Lot"

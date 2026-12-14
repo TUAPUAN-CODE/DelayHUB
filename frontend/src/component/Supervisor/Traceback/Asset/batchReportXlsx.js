@@ -196,8 +196,8 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
 
   /* ── ผลิตภัณฑ์ที่ใช้บรรจุภัณฑ์ (FORWARD): Product Code / Batch / วันผลิต / Line / เวลาที่ใช้ / เอกสารอ้างอิง (กดไปที่ Sheet ของเอกสาร) ── */
   if (parts.products && model.products?.length) {
-    const header = ['Product Code', 'Batch', 'Production date', 'Line', 'Used time (Begin - End)', 'ใช้ (Material / Batch)', 'เอกสารรายงานการใช้บรรจุภัณฑ์'];
-    const body = model.products.map((x) => [x.product_code, x.batch, x.prod_date, x.line, x.used, x.matched,
+    const header = ['Product Code', 'Batch', 'Mat', 'วัตถุดิบ', 'Batch ตั้งต้น', 'WO ส่วนผสม / เคมี', 'Production date', 'Line', 'Used time (Begin - End)', 'ใช้ (Material / Batch)', 'เอกสารรายงานการใช้บรรจุภัณฑ์'];
+    const body = model.products.map((x) => [x.product_code, x.batch, x.mat || '', x.mat_name || '', x.batch_before || '', x.woText || '', x.prod_date, x.line, x.used, x.matched,
       pkgNameOf.has(x.report_id) ? { v: x.report_id, s: st.link, link: { sheet: pkgNameOf.get(x.report_id), ref: 'A1' } } : x.report_id]
       .map((c) => (c && typeof c === 'object' ? c : { v: c ?? '', s: st.cell })));
     const sheetRows = [
@@ -205,7 +205,7 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
       [parts.index ? { v: '← กลับรายการเอกสาร', s: st.linkAlone, link: { sheet: INDEX_SHEET, ref: 'A1' } } : null],
       header.map((h) => ({ v: h, s: st.head })), ...body,
     ];
-    addSheet(PRODUCT_SHEET, plainSheet({ rows: sheetRows, cols: widthOf(header, body), freeze: 4, merges: ['A1:G1', 'A2:G2'], filter: `A4:G${4 + body.length}` }));
+    addSheet(PRODUCT_SHEET, plainSheet({ rows: sheetRows, cols: widthOf(header, body), freeze: 4, merges: ['A1:K1', 'A2:K2'], filter: `A4:K${4 + body.length}` }));
   }
 
   /* ── หน้าหลัก ── */
