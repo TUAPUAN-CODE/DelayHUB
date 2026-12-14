@@ -6,7 +6,7 @@
 // ไฟล์ .xlsx สร้างด้วยการแก้ XML ของไฟล์ต้นแบบโดยตรง (เหมือน Pack/ReportRawmatNotEditTIME/Asset/delayReportExcel.js) — Sheet ฟอร์มจึงมีเส้น / โลโก้ / หน้ากระดาษครบ
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import templateUrl from '../../../../assets/templates/F3PFPV04.xlsx?url';
-import { fillSheet, ROWS_PER_PAGE, FIRST_ROW, normalizeDataFonts } from '../../../Pack/ReportRawmatNotEditTIME/Asset/delayReportExcel';
+import { fillSheet, setCell, ROWS_PER_PAGE, FIRST_ROW, normalizeDataFonts } from '../../../Pack/ReportRawmatNotEditTIME/Asset/delayReportExcel';
 import { toReportRow, visibleColumns } from './batchReport';
 
 const MAIN_SHEET = 'หน้าหลัก';
@@ -103,6 +103,16 @@ const nameMaker = () => {
   };
 };
 
+/* ═══ back to the main sheet ═════════════════════════════════════════════ */
+const BACK_TEXT = '← กลับหน้าหลัก';
+const BACK_LINK = `<hyperlinks><hyperlink ref="REF" location="'${MAIN_SHEET}'!A1" display="${BACK_TEXT}"/></hyperlinks>`;
+/** a form page: the link goes in Z4 (the free, styled cell next to "Plant:" of the header line) */
+const backLinkOnForm = (xml) => setCell(xml, 'Z4', BACK_TEXT).replace('<printOptions', `${BACK_LINK.replace('REF', 'Z4')}<printOptions`);
+/** the reference tables of the form (rows start at 7): a new row 1 with the link in A1 */
+const backLinkOnTable = (xml, style) => xml
+  .replace('<sheetData>', `<sheetData><row r="1"><c r="A1" s="${style}" t="inlineStr"><is><t>${BACK_TEXT}</t></is></c></row>`)
+  .replace('<pageMargins', `${BACK_LINK.replace('REF', 'A1')}<pageMargins`);
+
 /* ═══ the workbook ═══════════════════════════════════════════════════════ */
 /**
  * model = { rows (TB rows), docs (Delay documents), reports (packaging documents), settings, cond } · parts = { main, delay, pkg }
@@ -197,7 +207,9 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
     for (let p = 1; p <= x.pages; p += 1) {
       const idx = 1000 + k * 100 + p;
       const drawingFile = `drawing${idx}.xml`;
-      const file = addSheet(x.pageName(p), fillSheet(baseSheet, reportRows.slice((p - 1) * ROWS_PER_PAGE, p * ROWS_PER_PAGE), meta, p, x.pages), { printArea: true });
+      let pageXml = fillSheet(baseSheet, reportRows.slice((p - 1) * ROWS_PER_PAGE, p * ROWS_PER_PAGE), meta, p, x.pages);
+      if (parts.main) pageXml = backLinkOnForm(pageXml);
+      const file = addSheet(x.pageName(p), pageXml, { printArea: true });
       write(`xl/worksheets/_rels/${file}.rels`, baseSheetRels.replace('../drawings/drawing1.xml', `../drawings/${drawingFile}`));
       files[`xl/drawings/${drawingFile}`] = baseDrawing;
       files[`xl/drawings/_rels/${drawingFile}.rels`] = baseDrawingRels;
@@ -253,6 +265,10 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
   }
 
   if (!sheets.length && !parts.delay) addSheet('ไม่มีข้อมูล', plainSheet({ rows: [[{ v: 'ไม่มีข้อมูล', s: st.center }]], cols: [20] }));
+
+  if (parts.main && parts.delay) {   // the standard-time tables of the form
+    ['xl/worksheets/sheet2.xml', 'xl/worksheets/sheet3.xml'].forEach((f) => { if (files[f]) write(f, backLinkOnTable(read(f), st.linkAlone)); });
+  }
 
   /* ── workbook.xml: ชีตตามลำดับ + พื้นที่พิมพ์ของฟอร์ม Delay ── */
   const refSheets = parts.delay
