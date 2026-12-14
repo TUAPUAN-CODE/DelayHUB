@@ -694,9 +694,9 @@ router.get('/batch-link', async (req, res) => {
 //               (เงื่อนไขเดียวกับใบสอบกลับ /detail); links = mapping ที่ค้นเจอ → เอกสาร
 //   อ่านอย่างเดียว (NOLOCK) จำกัด 3000 mapping
 // ═════════════════════════════════════════════════
-const REPORT_MAX_MAPPINGS = 3000;
-const REPORT_MAX_DOCS = 60;        // เอกสาร Delay (วัน + กะ + ไลน์) ต่อการค้นหาหนึ่งครั้ง
-const REPORT_MAX_PKG_DOCS = 300;   // เอกสารบรรจุภัณฑ์ต่อการค้นหาหนึ่งครั้ง
+const REPORT_MAX_MAPPINGS = 20000;
+const REPORT_MAX_DOCS = 1000;       // เอกสาร Delay (วัน + กะ + ไลน์) ต่อการค้นหาหนึ่งครั้ง
+const REPORT_MAX_PKG_DOCS = 2000;  // เอกสารบรรจุภัณฑ์ต่อการค้นหาหนึ่งครั้ง
 const PKG_WINDOW_MIN = 720; // ช่วงใช้บรรจุภัณฑ์ที่ยาวเกิน 12 ชม. ถือว่าคีย์ผิด (เท่ากับ MAX_PKG_WINDOW_MIN ของ traceback.js)
 
 router.get('/batch-report', async (req, res) => {
@@ -842,7 +842,7 @@ router.get('/batch-report', async (req, res) => {
 
         // ── เอกสารใช้บรรจุภัณฑ์: แถวใดแถวหนึ่งในเอกสาร Delay ที่ช่วงใช้ครอบเวลาบรรจุเสร็จ + ไลน์เดียวกัน → ดึงเอกสารเต็มฉบับ ──────────
         try {
-            const allIds = [...new Set([...rowDoc.keys(), ...matchedIds])].slice(0, 6000);
+            const allIds = [...new Set([...rowDoc.keys(), ...matchedIds])].slice(0, 60000);
             const links = (await pool.request()
                 .input('ids', sql.NVarChar(sql.MAX), allIds.join(','))
                 .query(`
