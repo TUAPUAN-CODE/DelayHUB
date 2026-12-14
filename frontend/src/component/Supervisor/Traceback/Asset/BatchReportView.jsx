@@ -11,6 +11,7 @@ import { fmtDay } from './tracebackCore';
 import { buildReport, visibleColumns, readColSettings, saveColSettings, TABLES } from './batchReport';
 import { exportReportExcel, exportReportPdf, exportDelayDocExcel, exportDelayDocPdf } from './batchReportExport';
 import { DataTable, PkgDocDialog } from './BatchReportParts';
+import MesIntakeDialog from './MesIntakeDialog';
 import { linkBtn, box } from './batchReportStyle';
 
 const API_URL = import.meta.env.VITE_API_URL;
@@ -93,6 +94,7 @@ const BatchReportView = forwardRef(({ form }, ref) => {
   const [settings, setSettings] = useState(readColSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [doc, setDoc] = useState(null);
+  const [mesOpen, setMesOpen] = useState(false);
   const [busy, setBusy] = useState('');
 
   const search = useCallback(async () => {
@@ -119,6 +121,7 @@ const BatchReportView = forwardRef(({ form }, ref) => {
   const built = useMemo(() => (state.data ? buildReport(state.data, state.codes) : { rows: [], docs: [], reports: [] }), [state.data, state.codes]);
   const { rows, docs, reports } = built;
   const model = useMemo(() => ({ rows, docs, reports, settings, cond: state.cond }), [rows, docs, reports, settings, state.cond]);
+  const mesBatches = useMemo(() => [...new Set(rows.map((r) => r.batch).filter(Boolean))], [rows]);   // the Batches the MES (intake) knows = the starting Batch of each row
   const mainCols = useMemo(() => visibleColumns('main', settings), [settings]);
   const delayCols = useMemo(() => visibleColumns('delay', settings), [settings]);
   const pkgCols = useMemo(() => visibleColumns('pkg', settings), [settings]);
@@ -160,6 +163,7 @@ const BatchReportView = forwardRef(({ form }, ref) => {
           { value: 'pkg', label: `รายงานบรรจุภัณฑ์ (${reports.length} เอกสาร)` },
         ]} />
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <Btn variant="outline" onClick={() => setMesOpen(true)} title="ข้อมูลการรับเข้าของ Batch วัตถุดิบในรายงานนี้ จากระบบ MES">ข้อมูลระบบ MES</Btn>
           <Btn variant="ghost" onClick={() => setSettingsOpen(true)} title="เปลี่ยนชื่อ / ซ่อนคอลัมน์"><span aria-hidden="true">⚙</span>ตั้งค่าคอลัมน์</Btn>
           <Btn variant="outline" disabled={!!busy} onClick={() => run('xp', () => exportReportExcel(partModel, partOnly, `รายงานBatch_${partName}`))}>{busy === 'xp' ? <Spinner size={14} /> : null}Excel ({partName})</Btn>
           <Btn variant="outline" disabled={!!busy} onClick={() => run('pp', () => exportReportPdf(partModel, partOnly, `รายงานBatch_${partName}`))}>{busy === 'pp' ? <Spinner size={14} /> : null}PDF ({partName})</Btn>
@@ -199,6 +203,7 @@ const BatchReportView = forwardRef(({ form }, ref) => {
         : <div style={box}>ไม่พบเอกสารใช้บรรจุภัณฑ์ที่เกี่ยวข้อง</div>)}
 
       <ColumnSettingsDialog open={settingsOpen} value={settings} onClose={() => setSettingsOpen(false)} onSave={onSaveSettings} />
+      <MesIntakeDialog open={mesOpen} batches={mesBatches} onClose={() => setMesOpen(false)} />
       <PkgDocDialog doc={doc} model={model} onClose={() => setDoc(null)} />
     </div>
   );

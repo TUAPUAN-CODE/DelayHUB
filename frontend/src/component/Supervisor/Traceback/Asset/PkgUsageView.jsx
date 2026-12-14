@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState } from 'react';
+import { forwardRef, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
-import { Btn, Field, Segmented, Spinner } from './TraceAtoms';
-import { T, inputCss } from './tracebackUI';
+import { Btn, Segmented, Spinner } from './TraceAtoms';
+import { T } from './tracebackUI';
+import { traceCodes } from './traceForm';
 import { fmtDay, fmtDT, factoryDay } from './tracebackCore';
 import { exportReportExcel, exportReportPdf } from './batchReportExport';
 import { DataTable, PkgDocDialog } from './BatchReportParts';
@@ -59,37 +60,50 @@ const buildProducts = (products, reports) => {
     .map((r, i) => ({ ...r, no: i + 1 }));
 };
 
-const condText = (material, batch) => [material && `Material No. ${material}`, batch && `Batch No. ${batch}`].filter(Boolean).join(' · ');
+const condText = (f) => {
+  const t = [];
+  const codes = traceCodes(f);
+  if (codes.length) t.push(`Batch No. ${codes.join(', ')}`);
+  if (f.mat) t.push(`Material No. ${f.mat}`);
+  if (f.rmm_line_name) t.push(`Line ${f.rmm_line_name}`);
+  if (f.from) t.push(!f.single && f.to ? `วันที่ ${fmtDay(f.from)} - ${fmtDay(f.to)}` : `วันที่ ${fmtDay(f.from)}`);
+  return t.join(' · ');
+};
 
 /**
- * แท็บ "รายงานการใช้บรรจุภัณฑ์": ค้นด้วย Material No. / Batch No. (ไม่ต้องเลือกวันที่) → ทุกเอกสารรายงานการใช้บรรจุภัณฑ์ (F3QCSM21) ที่มีข้อมูลนี้
+ * แท็บ "รายงานการใช้บรรจุภัณฑ์": ค้นจากช่องค้นหาด้านบนของหน้า (Batch / Lot บรรจุภัณฑ์ หลายตัวได้ · รหัสวัตถุดิบ (Mat) = Material No. · ไลน์ · วันที่ — ไม่ใส่วันที่ก็ได้) → ทุกเอกสารรายงานการใช้บรรจุภัณฑ์ (F3QCSM21) ที่มีข้อมูลนี้
  * แสดงเป็นตารางแบบหน้าประวัติ (กดแถวเพื่อเปิดเอกสารเต็มฉบับ) · Export Excel = 1 เอกสาร 1 Sheet (+ Sheet รายการเอกสาร) · Export PDF = 1 เอกสารต่อ 1 หน้า
  */
-const PkgUsageView = () => {
-  const [material, setMaterial] = useState('');
-  const [batch, setBatch] = useState('');
+const PkgUsageView = forwardRef(({ form }, ref) => {
+  const formRef = useRef(form);
+  formRef.current = form;
   const [state, setState] = useState({ reports: null, products: [], loading: false, error: '', capped: false, cond: '' });
   const [doc, setDoc] = useState(null);
   const [view, setView] = useState('docs');
   const [busy, setBusy] = useState('');
 
   const search = useCallback(async () => {
-    const m = material.trim();
-    const b = batch.trim();
-    if (!m && !b) { setState({ reports: null, products: [], loading: false, error: 'กรุณาใส่ Material No. หรือ Batch No. อย่างน้อย 1 อย่าง', capped: false, cond: '' }); return; }
+    const f = formRef.current;
+    const codes = traceCodes(f);
+    const material = String(f.mat || '').trim();
+    if (!codes.length && !material) { setState({ reports: null, products: [], loading: false, error: 'กรุณาใส่ Batch / Lot บรรจุภัณฑ์ หรือรหัสวัตถุดิบ (Mat) อย่างน้อย 1 อย่าง', capped: false, cond: '' }); return; }
     setState((s) => ({ ...s, loading: true, error: '' }));
     try {
-      const res = await axios.get(`${API_URL}/api/traceback/pkg-usage`, { params: { material_no: m || undefined, batch_no: b || undefined } });
+      const res = await axios.get(`${API_URL}/api/traceback/pkg-usage`, {
+        params: {
+          material_no: material || undefined, batch_no: codes.join(',') || undefined, line: f.rmm_line_name || undefined,
+          date_from: f.from || undefined, date_to: (f.single ? f.from : f.to) || undefined,
+        },
+      });
       if (!res.data?.success) throw new Error(res.data?.error || 'ค้นหาไม่สำเร็จ');
-      setState({ reports: res.data.data.reports || [], products: res.data.data.products || [], productsError: res.data.data.errors?.products || '', loading: false, error: '', capped: !!res.data.data.capped, cond: condText(m, b) });
+      setState({ reports: res.data.data.reports || [], products: res.data.data.products || [], productsError: res.data.data.errors?.products || '', loading: false, error: '', capped: !!res.data.data.capped, cond: condText(f) });
       setView('docs');
     } catch (e) {
       console.error('pkg-usage error:', e);
       setState({ reports: null, products: [], loading: false, error: e.response?.data?.error || e.message || 'ค้นหาไม่สำเร็จ', capped: false, cond: '' });
     }
-  }, [material, batch]);
-  const reset = () => { setMaterial(''); setBatch(''); setState({ reports: null, products: [], loading: false, error: '', capped: false, cond: '' }); };
-  const onKey = (e) => { if (e.key === 'Enter') search(); };
+  }, []);
+  useImperativeHandle(ref, () => ({ search, reset: () => { setState({ reports: null, products: [], loading: false, error: '', capped: false, cond: '' }); setDoc(null); } }), [search]);
 
   const rows = useMemo(() => (state.reports || []).map((p, i) => {
     const hits = (p.matches || []).map((m) => `${m.material_no || '-'} / ${m.batch_no || '-'}`);
@@ -115,14 +129,6 @@ const PkgUsageView = () => {
 
   return (
     <div>
-      <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 10 }}>
-        <Field label="Material No." width={220}><input value={material} onChange={(e) => setMaterial(e.target.value)} onKeyDown={onKey} placeholder="เช่น 55JKSPMANN02" style={inputCss} aria-label="Material No." /></Field>
-        <Field label="Batch No." width={220}><input value={batch} onChange={(e) => setBatch(e.target.value)} onKeyDown={onKey} placeholder="เช่น GUA9LANN11" style={inputCss} aria-label="Batch No." /></Field>
-        <Btn onClick={search} disabled={state.loading}>ค้นหาเอกสาร</Btn>
-        <Btn variant="ghost" onClick={reset}>ล้าง</Btn>
-      </div>
-      <div style={{ fontSize: 12, color: T.text2, marginBottom: 10 }}>ค้นด้วย Material No. / Batch No. ได้เลย ไม่ต้องเลือกวันที่ — แสดงทุกเอกสารรายงานการใช้บรรจุภัณฑ์ที่มีข้อมูลนี้ (ทุกวัน) · กดเลขลำดับเพื่อดูเอกสารเต็มฉบับ</div>
-
       {state.loading && <div style={{ padding: 18, display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, color: T.text2 }}><Spinner size={16} />กำลังค้นหา...</div>}
       {state.error && <div style={{ padding: '8px 2px', color: T.bad, fontSize: 13 }}>{state.error}</div>}
       {state.capped && <div style={{ padding: '4px 2px', color: T.orange, fontSize: 12.5 }}>ผลลัพธ์ถึงเพดาน แสดงเฉพาะเอกสารล่าสุดส่วนแรก — เพิ่มเงื่อนไขให้แคบลง</div>}
@@ -155,6 +161,7 @@ const PkgUsageView = () => {
       <PkgDocDialog doc={doc} model={model} onClose={() => setDoc(null)} />
     </div>
   );
-};
+});
 
+PkgUsageView.displayName = 'PkgUsageView';
 export default PkgUsageView;

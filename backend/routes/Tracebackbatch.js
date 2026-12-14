@@ -916,8 +916,12 @@ const PKG_USAGE_MAX_DOCS = 500;
 router.get('/pkg-usage', async (req, res) => {
     try {
         const material = String(req.query.material_no ?? '').trim().slice(0, 100);
-        const batch = String(req.query.batch_no ?? '').trim().slice(0, 100);
-        if (!material && !batch) return res.status(400).json({ success: false, error: 'กรุณาระบุ Material No. หรือ Batch No. อย่างน้อย 1 อย่าง' });
+        // Batch No. ได้หลายตัว (คั่นด้วย , หรือเว้นวรรค) — ตัวใดตัวหนึ่งตรงก็ได้ · line / date_from / date_to (วันที่ของเอกสาร) เป็นตัวกรองเพิ่ม ไม่ใส่ก็ได้
+        const batches = [...new Set(String(req.query.batch_no ?? '').split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean))].slice(0, 50);
+        const lineName = String(req.query.line ?? '').trim().slice(0, 100);
+        const dFrom = DATE_RE.test(String(req.query.date_from ?? '')) ? String(req.query.date_from) : '';
+        const dTo = DATE_RE.test(String(req.query.date_to ?? '')) ? String(req.query.date_to) : dFrom;
+        if (!material && !batches.length) return res.status(400).json({ success: false, error: 'กรุณาระบุ Material No. หรือ Batch No. อย่างน้อย 1 อย่าง' });
         const pool = await connectToDatabase();
         if (!pool) return res.status(503).json({ success: false, error: 'Database unavailable' });
 
@@ -925,7 +929,15 @@ router.get('/pkg-usage', async (req, res) => {
         const request = pool.request();
         const conditions = ["r.status = 'done'"];
         if (material) { request.input('material_no', sql.NVarChar(210), like(material)); conditions.push("d.material_no LIKE @material_no ESCAPE '\\'"); }
-        if (batch) { request.input('batch_no', sql.NVarChar(210), like(batch)); conditions.push("d.batch_no LIKE @batch_no ESCAPE '\\'"); }
+        if (batches.length) {
+            batches.forEach((b, i) => request.input(`batch_no${i}`, sql.NVarChar(210), like(b)));
+            conditions.push(`(${batches.map((_, i) => `d.batch_no LIKE @batch_no${i} ESCAPE '\\'`).join(' OR ')})`);
+        }
+        if (lineName) { request.input('line_name', sql.NVarChar(100), lineName); conditions.push('r.line_name = @line_name'); }
+        if (dFrom) {
+            request.input('d_from', sql.Date, dFrom).input('d_to', sql.Date, dTo);
+            conditions.push('r.report_date >= @d_from AND r.report_date <= @d_to');
+        }
         const found = (await request.query(`
           SELECT TOP 20000 r.report_id, d.detail_id, d.code, d.material_no, d.batch_no
           FROM PackagingUsageReport r WITH (NOLOCK)
@@ -1025,6 +1037,34 @@ router.get('/pkg-usage', async (req, res) => {
         res.json({ success: true, data: { reports, products, capped, errors } });
     } catch (err) {
         console.error('❌ [traceback/pkg-usage]', err);
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+
+// ── GET /api/traceback/mes-intake?batch=A,B,C ───────────────────────────────────────────────────────
+// ข้อมูลรับเข้าจากระบบ MES (WISEUP) ของ Batch วัตถุดิบ: ผู้ขาย / ชนิด-ขนาด / วันที่ผลิต-หมดอายุ / ใบรับ (Guide) / จำนวนรับ / ผลตรวจ QC ตอนรับเข้า
+// Batch ที่ MES ไม่รู้จัก = อยู่ใน missing (ไม่ใช่ error) · เชื่อมต่อ MES ไม่ได้ = 502 พร้อมข้อความ
+const MES_MAX_BATCHES = 100;
+router.get('/mes-intake', async (req, res) => {
+    try {
+        const batches = [...new Set(S(req.query.batch).split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean))].slice(0, MES_MAX_BATCHES);
+        if (!batches.length) return res.status(400).json({ success: false, error: 'กรุณาระบุ Batch อย่างน้อย 1 ตัว' });
+        const { fetchIntakeByBatch, CATALOG } = require('./Tracebackwiseup');
+        let map;
+        try {
+            map = await fetchIntakeByBatch(batches);
+        } catch (e) {
+            console.error('❌ [traceback/mes-intake] MES:', e.message);
+            return res.status(502).json({ success: false, error: `เชื่อมต่อระบบ MES ไม่ได้: ${e.message}` });
+        }
+        const items = batches.filter((b) => map.has(b)).map((b) => {
+            const it = map.get(b);
+            return { ...it, batch_code: b, decision_text: it.decision_code ? (CATALOG[it.decision_code] || it.decision_code) : null };
+        });
+        res.json({ success: true, data: { items, missing: batches.filter((b) => !map.has(b)), capped: S(req.query.batch).split(/[\s,;]+/).filter(Boolean).length > MES_MAX_BATCHES } });
+    } catch (err) {
+        console.error('❌ [traceback/mes-intake]', err);
         res.status(500).json({ success: false, error: err.message });
     }
 });
