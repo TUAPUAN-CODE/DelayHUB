@@ -941,7 +941,7 @@ router.get('/pkg-usage', async (req, res) => {
         let ids = [...matches.keys()];
         const capped = ids.length > PKG_USAGE_MAX_DOCS || found.length >= 20000;
         ids = ids.slice(0, PKG_USAGE_MAX_DOCS);
-        if (!ids.length) return res.json({ success: true, data: { reports: [], capped: false } });
+        if (!ids.length) return res.json({ success: true, data: { reports: [], products: [], capped: false, errors: {} } });
 
         const ridText = ids.join(',');
         const ridCond = "IN (SELECT TRY_CAST(value AS INT) FROM STRING_SPLIT(@rids, N','))";
@@ -965,7 +965,64 @@ router.get('/pkg-usage', async (req, res) => {
         const reports = hd.recordset
             .map((h) => ({ ...h, details: det.get(h.report_id) || [], matches: matches.get(h.report_id) || [] }))
             .sort((a, b) => order.get(a.report_id) - order.get(b.report_id));   // newest document first (the order of the search)
-        res.json({ success: true, data: { reports, capped } });
+        // ── FORWARD: ผลิตภัณฑ์ที่ใช้บรรจุภัณฑ์ตัวนี้ — รายการที่ตรงเงื่อนไข (Material / Batch) มีช่วงใช้ start_time → stop_time บนไลน์หนึ่ง
+        //    ผลิตภัณฑ์ที่บรรจุเสร็จ (History.sc_pack_date) ในช่วงนั้นบนไลน์เดียวกัน = ผลิตภัณฑ์ที่ใช้บรรจุภัณฑ์นั้น (หลักเดียวกับแท็บ "รายงาน Batch")
+        const errors = {};
+        let products = [];
+        try {
+            const byReport = new Map(reports.map((r) => [r.report_id, r]));
+            const wins = [];
+            for (const m of found) {
+                const rep = byReport.get(m.report_id);
+                const d = rep && rep.details.find((x) => x.detail_id === m.detail_id);
+                if (!d || !d.start_time || !d.stop_time) continue;
+                const mins = (new Date(d.stop_time.replace(' ', 'T')) - new Date(d.start_time.replace(' ', 'T'))) / 60000;
+                if (!(mins >= 0 && mins <= PKG_WINDOW_MIN) || !rep.line_name) continue;
+                wins.push({ report_id: rep.report_id, detail_id: d.detail_id, line: rep.line_name, s: d.start_time.replace(' ', 'T'), e: d.stop_time.replace(' ', 'T') });
+                if (wins.length >= 3000) break;
+            }
+            if (wins.length) {
+                const minS = wins.reduce((a, w) => (w.s < a ? w.s : a), wins[0].s);
+                const maxE = wins.reduce((a, w) => (w.e > a ? w.e : a), wins[0].e);
+                const r = await pool.request()
+                    .input('win', sql.NVarChar(sql.MAX), JSON.stringify(wins))
+                    .input('min_s', sql.NVarChar(30), minS)
+                    .input('max_e', sql.NVarChar(30), maxE)
+                    .query(`
+          ;WITH W AS (
+            SELECT detail_id, report_id, line, s, e
+            FROM OPENJSON(@win) WITH (detail_id INT '$.detail_id', report_id INT '$.report_id', line NVARCHAR(100) '$.line', s DATETIME2 '$.s', e DATETIME2 '$.e')
+          ),
+          C AS (
+            SELECT DISTINCT h.mapping_id
+            FROM History h WITH (NOLOCK)
+            JOIN W ON h.rmm_line_name = W.line AND h.sc_pack_date > W.s AND h.sc_pack_date <= W.e
+            WHERE h.sc_pack_date >= CONVERT(DATETIME2, @min_s, 126) AND h.sc_pack_date <= CONVERT(DATETIME2, @max_e, 126)
+          ),
+          H AS (
+            SELECT h.mapping_id, h.rmm_line_name, h.sc_pack_date,
+                   ROW_NUMBER() OVER (PARTITION BY h.mapping_id ORDER BY h.hist_id DESC) AS rn
+            FROM History h WITH (NOLOCK)
+            WHERE h.mapping_id IN (SELECT mapping_id FROM C)
+          )
+          SELECT TOP 20000 W.report_id, W.detail_id, H.mapping_id, p.code AS product_code, p.doc_no,
+                 bx.batch_after AS batch, H.rmm_line_name AS line,
+                 CONVERT(VARCHAR(16), H.sc_pack_date, 120) AS pack_date
+          FROM H
+          JOIN W ON H.rmm_line_name = W.line AND H.sc_pack_date > W.s AND H.sc_pack_date <= W.e
+          JOIN TrolleyRMMapping rmm WITH (NOLOCK) ON rmm.mapping_id = H.mapping_id
+          LEFT JOIN ProdRawMat pr WITH (NOLOCK) ON rmm.tro_production_id = pr.prod_rm_id
+          LEFT JOIN Production p WITH (NOLOCK) ON pr.prod_id = p.prod_id
+          OUTER APPLY (SELECT STRING_AGG(bb.batch_after, ', ') AS batch_after FROM Batch bb WITH (NOLOCK) WHERE bb.mapping_id = rmm.mapping_id) bx
+          WHERE H.rn = 1 AND H.sc_pack_date IS NOT NULL
+          ORDER BY H.sc_pack_date DESC`);
+                products = r.recordset;
+            }
+        } catch (e) {
+            console.error('❌ [traceback/pkg-usage] products:', e.message);
+            errors.products = e.message;
+        }
+        res.json({ success: true, data: { reports, products, capped, errors } });
     } catch (err) {
         console.error('❌ [traceback/pkg-usage]', err);
         res.status(500).json({ success: false, error: err.message });
