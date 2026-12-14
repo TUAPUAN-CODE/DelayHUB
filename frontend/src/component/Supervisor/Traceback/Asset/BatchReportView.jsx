@@ -172,7 +172,7 @@ const BatchReportView = forwardRef(({ form }, ref) => {
   if (!state.data) return null;
   if (!rows.length) return <div style={box}>ไม่พบข้อมูล</div>;
 
-  const partName = { main: 'ตารางหลัก', delay: 'Delay', pkg: 'บรรจุภัณฑ์', mes: 'เอกสาร QC MES' }[view];
+  const partName = { main: 'ตารางหลัก', delay: 'Delay', pkg: 'บรรจุภัณฑ์', mes: 'เอกสารรับเข้า' }[view];
   const partOnly = { main: view === 'main', delay: view === 'delay', pkg: view === 'pkg', mes: view === 'mes' };
   const partModel = focus ? { ...model, docs: shownDocs, reports: shownReports } : model;
 
@@ -183,15 +183,15 @@ const BatchReportView = forwardRef(({ form }, ref) => {
           { value: 'main', label: `ตารางหลัก (${rows.length})` },
           { value: 'delay', label: `รายงาน Delay (${docs.length} เอกสาร)` },
           { value: 'pkg', label: `รายงานบรรจุภัณฑ์ (${reports.length} เอกสาร)` },
-          { value: 'mes', label: `เอกสาร QC (MES) (${mesState.loading ? '…' : `${mesList.length} ฉบับ`})` },
+          { value: 'mes', label: `เอกสารรับเข้า (${mesState.loading ? '…' : `${mesList.length} ฉบับ`})` },
         ]} />
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <Btn variant="outline" onClick={() => setMesOpen(true)} title="ข้อมูลการรับเข้าของ Batch วัตถุดิบในรายงานนี้ จากระบบ MES">ข้อมูลระบบ MES</Btn>
           <Btn variant="ghost" onClick={() => setSettingsOpen(true)} title="เปลี่ยนชื่อ / ซ่อนคอลัมน์"><span aria-hidden="true">⚙</span>ตั้งค่าคอลัมน์</Btn>
           <Btn variant="outline" disabled={!!busy} onClick={() => run('xp', () => exportReportExcel(partModel, partOnly, `รายงานBatch_${partName}`))}>{busy === 'xp' ? <Spinner size={14} /> : null}Excel ({partName})</Btn>
           <Btn variant="outline" disabled={!!busy} onClick={() => run('pp', () => exportReportPdf(partModel, partOnly, `รายงานBatch_${partName}`))}>{busy === 'pp' ? <Spinner size={14} /> : null}PDF ({partName})</Btn>
-          <Btn disabled={!!busy} onClick={() => run('xf', () => exportReportExcel(model))} title="หน้าหลัก + Delay + บรรจุภัณฑ์ + เอกสาร QC (MES) แยก Sheet (คลิกเซลล์ในหน้าหลักเพื่อไปที่ Sheet นั้น)">{busy === 'xf' ? <Spinner size={14} /> : null}Full Export Excel</Btn>
-          <Btn disabled={!!busy} onClick={() => run('pf', () => exportReportPdf(model))} title="หน้าหลัก + Delay + บรรจุภัณฑ์ + เอกสาร QC (MES) ในไฟล์เดียว">{busy === 'pf' ? <Spinner size={14} /> : null}Full Export PDF</Btn>
+          <Btn disabled={!!busy} onClick={() => run('xf', () => exportReportExcel(model))} title="หน้าหลัก + Delay + บรรจุภัณฑ์ + เอกสารรับเข้า แยก Sheet (คลิกเซลล์ในหน้าหลักเพื่อไปที่ Sheet นั้น)">{busy === 'xf' ? <Spinner size={14} /> : null}Full Export Excel</Btn>
+          <Btn disabled={!!busy} onClick={() => run('pf', () => exportReportPdf(model))} title="หน้าหลัก + Delay + บรรจุภัณฑ์ + เอกสารรับเข้า ในไฟล์เดียว">{busy === 'pf' ? <Spinner size={14} /> : null}Full Export PDF</Btn>
         </div>
       </div>
 
@@ -230,10 +230,10 @@ const BatchReportView = forwardRef(({ form }, ref) => {
           : mesState.error ? <div style={{ padding: '8px 2px', color: T.bad, fontSize: 13 }}>{mesState.error}</div>
             : mesGroups.length ? (
               <>
-                <div style={{ fontSize: 12, color: T.text2, marginBottom: 8 }}>{`เอกสาร QC ตรวจรับจาก MES ของ Batch ตั้งต้น ${mesBatches.length} รหัสในรายงานนี้ — Export ทีละเอกสารจากการ์ด หรือรวมทั้งหมดด้วยปุ่ม Excel / PDF (เอกสาร QC MES) / Full Export`}</div>
+                <div style={{ fontSize: 12, color: T.text2, marginBottom: 8 }}>{`เอกสารรับเข้า (QC ตรวจรับ) จาก MES ของ Batch ตั้งต้น ${mesBatches.length} รหัสในรายงานนี้ — Export ทีละเอกสารจากการ์ด หรือรวมทั้งหมดด้วยปุ่ม Excel / PDF (เอกสารรับเข้า) / Full Export`}</div>
                 {mesGroups.map((g) => <DocCard key={g.doc.key} group={g} busy={busy} run={run} batchLabel={safeFileName(mesBatches.slice(0, 3).join(' '))} />)}
               </>
-            ) : <div style={box}>ไม่พบเอกสาร QC ของ Batch เหล่านี้ใน MES</div>
+            ) : <div style={box}>ไม่พบเอกสารรับเข้าของ Batch เหล่านี้ใน MES</div>
       )}
 
       <ColumnSettingsDialog open={settingsOpen} value={settings} onClose={() => setSettingsOpen(false)} onSave={onSaveSettings} />
