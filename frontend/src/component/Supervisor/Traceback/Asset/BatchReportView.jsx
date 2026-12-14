@@ -17,7 +17,7 @@ const API_URL = import.meta.env.VITE_API_URL;
 const TH = { padding: '7px 10px', fontSize: 12, fontWeight: 600, color: T.white, background: T.blue, textAlign: 'left', whiteSpace: 'nowrap', position: 'sticky', top: 0, zIndex: 1 };
 const TD = { padding: '6px 10px', fontSize: 12.5, color: T.text, borderTop: `1px solid ${T.line}`, whiteSpace: 'nowrap' };
 const mono = { fontFamily: 'ui-monospace,monospace', fontWeight: 600, letterSpacing: 0.4 };
-const linkBtn = { border: 'none', background: 'none', padding: 0, color: T.blue, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, textDecoration: 'underline' };
+const linkBtn = { border: 'none', background: 'none', padding: 0, color: 'inherit', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, textDecoration: 'underline' };
 const box = { padding: 18, fontSize: 13, color: T.text2, border: `1px solid ${T.line}`, borderRadius: 10, background: T.white };
 
 const condText = (f) => {
@@ -198,7 +198,7 @@ const BatchReportView = forwardRef(({ form }, ref) => {
   const onSaveSettings = (s) => { setSettings(saveColSettings(s)); setSettingsOpen(false); };
 
   const mainCell = (c, r) => {
-    if (c.link === 'delay' && r.docs.length) return <button type="button" style={{ ...linkBtn, color: r.delay_over ? T.bad : T.blue }} onClick={() => openTb(r.no, 'delay')}>{c.value(r)}</button>;
+    if (c.link === 'delay' && r.docs.length) return <button type="button" style={linkBtn} onClick={() => openTb(r.no, 'delay')}>{c.value(r)}</button>;
     if (c.link === 'pkg' && r.report_ids.length) return <button type="button" style={linkBtn} onClick={() => openTb(r.no, 'pkg')}>{c.value(r)}</button>;
     if (c.key === 'prod_date' && !r.day) return <Tag tone="plain">{c.value(r)}</Tag>;
     return undefined;

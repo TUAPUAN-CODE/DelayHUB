@@ -5,21 +5,20 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import logoUrl from '../../../../assets/brand/itail-logo.png';
 import { addThaiFonts, drawLogo } from './tracebackExport';
-import { loadImageDataUrl, currentUserName } from './tracebackCore';
+import { loadImageDataUrl } from './tracebackCore';
 import { visibleColumns, toReportRow, fileStamp } from './batchReport';
 import { buildReportXlsx, downloadXlsx } from './batchReportXlsx';
 import { buildDelayReportPdf } from '../../../Pack/ReportRawmatNotEditTIME/Asset/delayReportPdf';
 
 const TITLE = 'รายงานสอบกลับตาม Batch';
 const ALL = { main: true, delay: true, pkg: true };
-const LINK = [15, 63, 196];
 const BLUE = [21, 82, 240];
 const thaiDate = (ymd) => { const [y, m, d] = String(ymd || '').split('-'); return y ? `${d}/${m}/${Number(y) + 543}` : ''; };
 
 /* ═══ Excel ═══════════════════════════════════════════════════════════ */
 /** model = { rows, docs, reports, settings, cond } (rows / docs / reports = buildReport) */
 export const exportReportExcel = async (model, parts = ALL, name = 'รายงานBatch') => {
-  const bytes = await buildReportXlsx({ ...model, user: currentUserName() }, parts);
+  const bytes = await buildReportXlsx(model, parts);
   downloadXlsx(bytes, `${name}_${fileStamp()}.xlsx`);
 };
 
@@ -64,7 +63,7 @@ export const exportReportPdf = async (model, parts = ALL, name = 'รายง�
         const c = mainCols[d.column.index];
         const r = rows[d.row.index];
         if (d.section !== 'body' || !c?.link) return;
-        if ((c.link === 'delay' && parts.delay && r.docs.length) || (c.link === 'pkg' && parts.pkg && r.report_ids.length)) { d.cell.styles.textColor = LINK; d.cell.styles.fontStyle = 'bold'; }
+        if ((c.link === 'delay' && parts.delay && r.docs.length) || (c.link === 'pkg' && parts.pkg && r.report_ids.length)) d.cell.styles.fontStyle = 'bold';
       },
       didDrawCell: (d) => {
         const c = mainCols[d.column.index];
@@ -73,11 +72,10 @@ export const exportReportPdf = async (model, parts = ALL, name = 'รายง�
     });
   }
   if (parts.delay && docs.length) {
-    const user = currentUserName();
     const blankFirst = !used;           // buildDelayReportPdf always starts on a new page: the untouched first page is removed afterwards
     docs.forEach((d) => {
       docPage.set(d.key, doc.getNumberOfPages() + 1);
-      buildDelayReportPdf(d.rows.map(toReportRow), { recordedBy: user }, {
+      buildDelayReportPdf(d.rows.map(toReportRow), {}, {
         exportDate: thaiDate(d.work_day), exportShift: d.shift, exportLine: d.line, exportPlant: d.plant || '', appendTo: doc,
       });
     });
