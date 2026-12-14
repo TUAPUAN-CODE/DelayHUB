@@ -201,7 +201,8 @@ const pairRows = (pairs) => {
   return out;
 };
 
-function drawModel(doc, model, font, first) {
+/** วาด 1 โมเดลต่อท้ายเอกสาร PDF ที่มีอยู่ (first=false → เริ่มหน้าใหม่) — ใช้ใน Full Export ของหน้ารายงาน Batch */
+export function drawModel(doc, model, font, first) {
   const land = model.orientation === 'landscape';
   const fmt = land ? 'a3' : 'a4'; // ตารางกว้าง (รายหัวข้อ / UD) ใช้ A3 แนวนอน คอลัมน์ไม่เบียด
   if (!first) doc.addPage(fmt, land ? 'landscape' : 'portrait');

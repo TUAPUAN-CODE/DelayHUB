@@ -12,6 +12,7 @@ import { toReportRow, visibleColumns } from './batchReport';
 const MAIN_SHEET = 'หน้าหลัก';
 const PRODUCT_SHEET = 'ผลิตภัณฑ์ที่ใช้';   // FORWARD: the products made while the packaging was in use (tab "รายงานการใช้บรรจุภัณฑ์")
 const INDEX_SHEET = 'รายการเอกสาร';   // the list of the packaging documents (tab "รายงานการใช้บรรจุภัณฑ์"): the first sheet, every document sheet links back to it
+const MES_SHEET = 'เอกสาร QC (MES)';   // the index of the QC documents of the MES (tab "เอกสาร QC (MES)")
 const NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 // eslint-disable-next-line no-control-regex
@@ -95,7 +96,7 @@ const widthOf = (header, body, min = 8, max = 40) => header.map((h, i) => {
 
 /* ═══ sheet names ════════════════════════════════════════════════════════ */
 const nameMaker = () => {
-  const used = new Set(['ตาราง delay (2)', 'ตาราง delay', MAIN_SHEET.toLowerCase(), INDEX_SHEET.toLowerCase(), PRODUCT_SHEET.toLowerCase()]);
+  const used = new Set(['ตาราง delay (2)', 'ตาราง delay', MAIN_SHEET.toLowerCase(), MES_SHEET.toLowerCase(), INDEX_SHEET.toLowerCase(), PRODUCT_SHEET.toLowerCase()]);
   return (raw) => {
     const base = String(raw).replace(/[\\/?*[\]:']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || 'Sheet';
     let name = base; let n = 2;
@@ -120,7 +121,7 @@ const backLinkOnTable = (xml, style) => xml
  * model = { rows (TB rows), docs (Delay documents), reports (packaging documents), settings, cond } · parts = { main, delay, pkg }
  * returns the bytes of the .xlsx
  */
-export const buildReportXlsx = async (model, parts = { main: true, delay: true, pkg: true }) => {
+export const buildReportXlsx = async (model, parts = { main: true, delay: true, pkg: true, mes: true }) => {
   const { rows, docs, reports, settings, cond } = model;
   const buf = new Uint8Array(await (await fetch(templateUrl)).arrayBuffer());
   const files = unzipSync(buf);
@@ -173,6 +174,7 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
   });
   const docPlanByKey = new Map(docPlan.map((x) => [x.d.key, x]));
   const pkgPlan = (parts.pkg ? reports : []).map((p) => ({ p, name: makeName(`PKG ${p.report_id} ${p.line_name || ''}`) }));
+  const mesPlan = (parts.mes ? model.mes || [] : []).map((x) => ({ ...x, name: makeName(`MES ${x.doc.code || x.doc.title} ${x.lot?.Batch || x.m.sheetName}`) }));
   const pkgNameOf = new Map(pkgPlan.map((x) => [x.p.report_id, x.name]));
 
   /* ── รายการเอกสารบรรจุภัณฑ์ (แท็บ "รายงานการใช้บรรจุภัณฑ์"): ตารางเหมือนหน้าประวัติ — กดเลขที่เอกสารเพื่อไปที่ Sheet ของเอกสารนั้น ── */
@@ -224,12 +226,62 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
       if (link) return { v: text, s: st.link, link };
       return { v: c.num && text !== '' && !Number.isNaN(Number(text)) ? Number(text) : text, s: c.num ? st.num : st.cell };
     }));
-    const sheetRows = [[{ v: 'รายงานสอบกลับตาม Batch', s: st.title }], [{ v: cond || '', s: st.bold }], [], header.map((h) => ({ v: h, s: st.head })), ...body];
+    const mesLink = mesPlan.length ? { v: `เอกสาร QC (MES) ${mesPlan.length} ฉบับ →`, s: st.linkAlone, link: { sheet: MES_SHEET, ref: 'A1' } } : null;
+    const sheetRows = [[{ v: 'รายงานสอบกลับตาม Batch', s: st.title }], [{ v: cond || '', s: st.bold }], [mesLink], header.map((h) => ({ v: h, s: st.head })), ...body];
     const last = colName(Math.max(cols.length - 1, 0));
     addSheet(MAIN_SHEET, plainSheet({
       rows: sheetRows, cols: widthOf(header, body), freeze: 4, merges: [`A1:${last}1`, `A2:${last}2`],
       filter: body.length ? `A4:${last}${4 + body.length}` : '',
     }));
+  }
+
+  /* ── เอกสาร QC (MES): รายการ + 1 Sheet ต่อเอกสาร × ล็อต (หัวเอกสาร / ตาราง / ท้ายเอกสารตามเอกสารในแท็บ "เอกสาร QC (MES)") ── */
+  if (mesPlan.length) {
+    const back = parts.main ? { v: BACK_TEXT, s: st.linkAlone, link: { sheet: MAIN_SHEET, ref: 'A1' } } : null;
+    const header = ['เอกสาร', 'ชื่อเอกสาร', 'ล็อตตรวจรับ', 'Batch', 'Material', 'ไม่ผ่าน (รายการ)'];
+    const body = mesPlan.map((x) => [
+      { v: x.doc.code || x.doc.title, s: st.link, link: { sheet: x.name, ref: 'A1' } }, x.doc.title, x.lot?.InspectionLot || '', x.lot?.Batch || '', x.lot?.MaterialNumber || '', x.m.stats?.fail || 0,
+    ].map((c) => (c && typeof c === 'object' ? c : { v: c ?? '', s: typeof c === 'number' ? st.num : st.cell })));
+    addSheet(MES_SHEET, plainSheet({
+      rows: [[{ v: 'เอกสาร QC จากระบบ MES', s: st.title }], [{ v: cond || '', s: st.bold }], [back], header.map((h) => ({ v: h, s: st.head })), ...body],
+      cols: widthOf(header, body), freeze: 4, merges: ['A1:F1', 'A2:F2'], filter: `A4:F${4 + body.length}`,
+    }));
+    mesPlan.forEach(({ m, name }) => {
+      const cols = m.table.columns;
+      const n = Math.max(cols.length, 4);
+      const half = Math.floor(n / 2);
+      const merges = [`A2:${colName(n - 1)}2`, `A3:${colName(n - 1)}3`];
+      const rowsOut = [
+        [{ v: parts.main ? BACK_TEXT : '← กลับรายการเอกสาร', s: st.linkAlone, link: { sheet: parts.main ? MAIN_SHEET : MES_SHEET, ref: 'A1' } }],
+        [{ v: m.title, s: st.title }], [{ v: m.subtitle, s: st.bold }], [],
+      ];
+      const pairBlock = (pairs) => {
+        for (let i = 0; i < pairs.length; i += 2) {
+          const r = rowsOut.length + 1;
+          const row = Array(n).fill(null);
+          [pairs[i], pairs[i + 1]].forEach((pr, j) => {
+            const c0 = j === 0 ? 0 : half;
+            const cEnd = j === 0 ? half - 1 : n - 1;
+            if (!pr) return;
+            row[c0] = { v: pr[0], s: st.info };
+            row[c0 + 1] = { v: String(pr[1] ?? ''), s: st.cell };
+            for (let c = c0 + 2; c <= cEnd; c += 1) row[c] = { v: '', s: st.cell };
+            if (cEnd > c0 + 1) merges.push(`${colName(c0 + 1)}${r}:${colName(cEnd)}${r}`);
+          });
+          rowsOut.push(row);
+        }
+      };
+      pairBlock(m.headerPairs);
+      rowsOut.push([]);
+      rowsOut.push(cols.map((c) => ({ v: c.label, s: st.head })));
+      m.table.rows.forEach((r) => rowsOut.push(cols.map((c) => ({ v: r[c.key] === 0 || r[c.key] ? String(r[c.key]) : '', s: st.cell }))));
+      if (!m.table.rows.length) rowsOut.push([{ v: 'ไม่มีข้อมูล', s: st.cell }]);
+      if (m.footerPairs.length) { rowsOut.push([]); pairBlock(m.footerPairs); }
+      rowsOut.push([]);
+      rowsOut.push([{ v: m.note, s: st.cell }]);
+      merges.push(`A${rowsOut.length}:${colName(n - 1)}${rowsOut.length}`);
+      addSheet(name, plainSheet({ rows: rowsOut, cols: Array.from({ length: n }, (_, i) => Math.max(cols[i]?.width || 14, 12)), merges }));
+    });
   }
 
   /* ── เอกสาร Delay: ฟอร์ม F3PFPV04 ทีละหน้า ── */
