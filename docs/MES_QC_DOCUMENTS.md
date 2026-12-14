@@ -56,3 +56,21 @@ PFCM อ่านจากตารางต้นทางโดยตรง (�
 - `frontend/.../Traceback/Asset/MesDocView.jsx` — แท็บ "เอกสาร QC (MES)"
 
 ข้อจำกัด: ไฟล์ .xlsx ต้นฉบับของ Template อยู่บนไดรฟ์แชร์ 192.168.5.16 ยังไม่ได้นำมาใช้ — รูปแบบในแท็บนี้สร้างจากโครงสร้างข้อมูลและตัวกรองของ Template ถ้าได้ไฟล์ต้นฉบับ สามารถเติมข้อมูลลงไฟล์จริงแบบเดียวกับ F3PFPV04 (`batchReportXlsx.js`) ได้
+
+## ฟอร์มจริง (ไฟล์ต้นฉบับใน `frontend/src/assets/templates`)
+
+| ฟอร์ม | แถวข้อมูล / หน้า | ค่าที่เติม |
+|---|---|---|
+| **F3QCRM73** INCOMING FROZEN FISH REPORT | แถว 8–23 (16 ล็อต) | 1 แถว / ล็อต: วันรับ, ผู้ขาย, ทะเบียนรถ, เรือ, ระวาง, Mat, Batch, น้ำหนัก, BBT (ต่ำสุด–สูงสุดของอุณหภูมิ), Histamine Composite 1–6, %Salt 1–3 + เฉลี่ย, Sensory Pass/Fail (Texture/Color/Odor), Decision code, Remark, ผู้บันทึก/วันที่, ผู้อนุมัติ/วันปิดล็อต — ช่องที่ MES ไม่บันทึก (Unloading start time, Histamine Individual, Recheck %Salt, IR/NCP) เว้นว่าง |
+| **F3QCXXD9-1** Material Inspection report | แถว 4–33 (30 ค่า) | 1 แถว / ค่าที่บันทึก (หัวข้อ × ตัวอย่าง): InspectionMaterial … InspectionClosedDate |
+
+เกิน 1 หน้า = เพิ่ม Sheet "(หน้า n)" · ปุ่ม Excel ของการ์ดเอกสารใช้ไฟล์ต้นฉบับ (`mesFormXlsx.js`) · ตัวอย่างบนเว็บ / PDF ใช้คอลัมน์เดียวกับฟอร์ม
+
+## WO ส่วนผสม / เคมี (รายงาน Batch → คอลัมน์ "WO ส่วนผสม / เคมี")
+
+WONo ที่กรอกตอนยืนยันบรรจุ (`HistoryIngredientWO`, Basket ไม่บังคับ — ไม่ใส่ = ทั้ง WO; ฐานที่ `basket_from` ยังเป็น NOT NULL ให้ DBA รัน `backend/migrations/alter_HistoryIngredientWO_basket_nullable.sql`)
+→ `GET /api/ingredient/fetchWoDetail?wo=` อ่านจาก WC (ITC.SCC.IVDB.WGTCHR):
+`TunaPackingWOes` (หัว WO, สูตร Revision) · `vw_ngdnt_listWOes` (วัน / กะ / สินค้า / ไลน์ / การอนุมัติ ต่อ MixType) ·
+`TunaPackingIngredientBaskets` → `TunaPackingIngredientActuals` (น้ำหนักที่ชั่งจริงทุกตะกร้า) → `TunaPackingIngredients` (รหัส / ชื่อ / Std-Min-Max) → `TunaPackingIngredientBatches` (Batch ของเคมี) ·
+`TunaPackingIngredientRawMaterials` (รับเข้าจุดผสม)
+แล้ว Batch ของเคมี → WISEUP: ผู้ขาย / วันรับ / วันผลิต / หมดอายุ / ใบรับ (`fetchIntakeByBatch`) + ล็อตตรวจรับและผลตรวจ QC + UD (`fetchMesByBatches`)

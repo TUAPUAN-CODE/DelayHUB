@@ -5,6 +5,8 @@
 //   GET /api/ingredient/fetchIngredientBatches?code=&from=&to=        → Batch ของส่วนผสมที่ใช้ในช่วงวันที่ (WC) + ผู้ขาย / วันรับ / วันหมดอายุของ Batch นั้น (WISEUP)
 //   GET /api/ingredient/fetchIngredientLots?code=&from=&to=           → lot ใน PFCM ที่ใช้ส่วนผสมนี้ — ผ่าน WONo + ช่วงตะกร้าที่กรอกตอนยืนยันบรรจุ (PFCMv2.HistoryIngredientWO) จับกับตะกร้าของ WC
 //   GET /api/ingredient/wo-required                                   → หน้าบรรจุบังคับกรอก WONo อยู่หรือไม่ (ทุกคนอ่านได้ — หน้ายืนยันบรรจุเรียกตอนเปิดหน้าต่าง)
+//   GET /api/ingredient/fetchWoDetail?wo=WO1,WO2                     → เคมี / ส่วนผสมของ WO (ทั้ง WO ไม่ต้องใส่ตะกร้า): หัว WO + รายการรหัส × Batch × น้ำหนัก (WC)
+//                                                                       + ผู้ขาย / วันรับ / วันหมดอายุ / ใบรับ (WISEUP) + ล็อตตรวจรับ / ผลตรวจ QC ของ Batch (MES — MesDocRoutes)
 //   PUT /api/ingredient/wo-required {required}                        → เปิด/ปิดการบังคับ (Supervisor / Master เท่านั้น)
 //   PUT /api/ingredient/update-ingredient-note {ingdnt_code, alias_name, remark} → บันทึกชื่อเรียก / หมายเหตุ (Supervisor / Master เท่านั้น)
 //
@@ -440,6 +442,105 @@ router.put("/update-ingredient-note", async (req, res) => {
   } catch (err) {
     if (isMissingTable(err)) return res.status(503).json({ success: false, error: NOTE_TABLE_MISSING });
     console.error("[Route /ingredient/update-ingredient-note] Error:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ───────────────────────────────────────────── เคมี / ส่วนผสมของ WO (หน้า Traceback → รายงาน Batch → คอลัมน์ "WO ส่วนผสม")
+// WC (อ่านอย่างเดียว): TunaPackingWOes (หัว WO) · vw_ngdnt_listWOes (วัน / กะ / สินค้า / ไลน์ / ขนาดชุด ต่อ MixType)
+//   · TunaPackingIngredientBaskets → TunaPackingIngredientActuals (ค่าที่ชั่งจริงทุกตะกร้า) → TunaPackingIngredients (รหัส / ชื่อ / Std-Min-Max) → TunaPackingIngredientBatches (Batch ที่ใช้)
+//   · TunaPackingIngredientRawMaterials (รับวัตถุดิบเข้าจุดผสม)
+// WISEUP: Batch ของเคมี → PRD_Batch / RMM_GuideLine / SUP_Supplier (fetchIntakeByBatch) + ล็อตตรวจรับ MIP_QM01 (fetchMesByBatches)
+const WO_RE = /^[A-Za-z0-9_\-./]{1,40}$/;
+const MAX_WO = 20;
+
+router.get("/fetchWoDetail", async (req, res) => {
+  const wos = [...new Set(String(req.query.wo || "").split(/[\s,;]+/).map((x) => x.trim()).filter((x) => WO_RE.test(x)))].slice(0, MAX_WO);
+  if (!wos.length) return res.status(400).json({ success: false, error: "ใส่ WONo อย่างน้อย 1 รหัส" });
+  try {
+    const pool = await connectToDatabaseWC();
+    if (!pool) return res.status(503).json({ success: false, error: WC_DOWN });
+    const bind = (rq) => wos.map((w, i) => { rq.input(`w${i}`, sql.NVarChar(40), w); return `@w${i}`; }).join(",");
+
+    const rqH = pool.request();
+    const head = (await rqH.query(`
+      SELECT w.Id AS WOId, w.WONo, w.PONo, w.MaterialCode, w.Status, w.IngredientFormulaRevision, w.LabelInk,
+             CONVERT(VARCHAR(10), lw.Date, 120) AS WODate, lw.Shift, lw.shiftText, lw.ProductCode, lw.BatchNo AS ProductionBatch,
+             lw.packLine, lw.MixType, lw.BatchSize, lw.totalBatchSize,
+             CAST(lw.sequenceApproved AS INT) AS sequenceApproved, CAST(lw.productionApproved AS INT) AS productionApproved,
+             CAST(lw.qualityControlApproved AS INT) AS qualityControlApproved,
+             bk.Baskets, bk.BasketFrom, bk.BasketTo,
+             CONVERT(VARCHAR(16), bk.MixFirst, 120) AS MixFirst, CONVERT(VARCHAR(16), bk.MixLast, 120) AS MixLast
+      FROM dbo.TunaPackingWOes w WITH (NOLOCK)
+      LEFT JOIN dbo.vw_ngdnt_listWOes lw ON lw.Id = w.Id
+      OUTER APPLY (SELECT COUNT(*) AS Baskets, MIN(b.BasketNumber) AS BasketFrom, MAX(b.BasketNumber) AS BasketTo,
+                          MIN(b.MixingTime) AS MixFirst, MAX(COALESCE(b.MixingEndTime, b.MixingTime)) AS MixLast
+                   FROM dbo.TunaPackingIngredientBaskets b WITH (NOLOCK) WHERE b.WOId = w.Id AND (lw.MixType IS NULL OR b.MixType = lw.MixType)) bk
+      WHERE w.WONo IN (${bind(rqH)})
+      ORDER BY w.WONo, lw.MixType`)).recordset;
+
+    const rqI = pool.request();
+    const ingredients = (await rqI.query(`
+      SELECT w.WONo, b.MixType, i.IngdntCode AS Code, MAX(i.IngdntName) AS Name, MAX(i.ShortName) AS ShortName,
+             ISNULL(bt.BatchNo, '') AS BatchNo,
+             COUNT(DISTINCT a.BasketId) AS Baskets, MIN(b.BasketNumber) AS BasketFrom, MAX(b.BasketNumber) AS BasketTo,
+             CAST(SUM(a.NetWt) AS DECIMAL(18,3)) AS NetWt, CAST(SUM(a.StdWt) AS DECIMAL(18,3)) AS StdWt,
+             CAST(MIN(a.StdWt) AS DECIMAL(18,3)) AS StdPerBasket, CAST(MIN(a.MinWt) AS DECIMAL(18,3)) AS MinPerBasket, CAST(MAX(a.MaxWt) AS DECIMAL(18,3)) AS MaxPerBasket,
+             SUM(CASE WHEN a.NetWt < a.MinWt OR a.NetWt > a.MaxWt THEN 1 ELSE 0 END) AS OutOfRange,
+             CONVERT(VARCHAR(16), MIN(COALESCE(a.MixingTime, b.MixingTime)), 120) AS MixFirst,
+             CONVERT(VARCHAR(16), MAX(COALESCE(a.MixingEndTime, a.MixingTime, b.MixingTime)), 120) AS MixLast,
+             MIN(i.[Index]) AS SortIndex
+      FROM dbo.TunaPackingWOes w WITH (NOLOCK)
+      JOIN dbo.TunaPackingIngredientBaskets b WITH (NOLOCK) ON b.WOId = w.Id
+      JOIN dbo.TunaPackingIngredientActuals a WITH (NOLOCK) ON a.BasketId = b.Id
+      JOIN dbo.TunaPackingIngredients i WITH (NOLOCK) ON i.Id = a.IngdntId
+      LEFT JOIN dbo.TunaPackingIngredientBatches bt WITH (NOLOCK) ON bt.Id = a.BatchId
+      WHERE w.WONo IN (${bind(rqI)})
+      GROUP BY w.WONo, b.MixType, i.IngdntCode, bt.BatchNo
+      ORDER BY w.WONo, b.MixType, MIN(i.[Index]), i.IngdntCode, bt.BatchNo`)).recordset;
+
+    const batchList = [...new Set(ingredients.map((x) => String(x.BatchNo || "").trim()).filter(Boolean))];
+    let rawMaterials = [];
+    if (batchList.length) {
+      const rqR = pool.request();
+      const pR = batchList.map((b, i) => { rqR.input(`r${i}`, sql.NVarChar(50), b); return `@r${i}`; }).join(",");
+      rawMaterials = (await rqR.query(`
+        SELECT r.MaterialCode, r.BatchNo, COUNT(*) AS Receipts, CAST(SUM(r.NetWt) AS DECIMAL(18,3)) AS NetWt, MAX(r.UnitName) AS Unit,
+               CONVERT(VARCHAR(16), MIN(r.TimeStamp), 120) AS FirstAt, CONVERT(VARCHAR(16), MAX(r.TimeStamp), 120) AS LastAt
+        FROM dbo.TunaPackingIngredientRawMaterials r WITH (NOLOCK)
+        WHERE r.BatchNo IN (${pR})
+        GROUP BY r.MaterialCode, r.BatchNo`)).recordset;
+    }
+
+    // WISEUP / MES: ผู้ขาย + ใบรับ + ผลตรวจรับของ Batch เคมี — ใช้ไม่ได้ก็ยังเห็นข้อมูล WC (wiseupError ตั้งค่า)
+    const intake = {};
+    let mes = { lots: [], features: [] };
+    let wiseupError = null;
+    if (batchList.length) {
+      try {
+        const { fetchMesByBatches } = require("./MesDocRoutes");
+        const [im, m] = await Promise.all([
+          fetchIntakeByBatch(batchList, { withFeatures: false, withReceipts: true }),
+          fetchMesByBatches(batchList),
+        ]);
+        for (const [b, v] of im.entries()) intake[b] = v;
+        mes = m;
+      } catch (err) {
+        console.error("[Route /ingredient/fetchWoDetail] WISEUP error:", err);
+        wiseupError = WISEUP_DOWN;
+      }
+    }
+
+    const found = new Set(head.map((h) => String(h.WONo)));
+    res.json({
+      success: true,
+      data: {
+        wos: wos.map((w) => ({ wo_no: w, found: found.has(w) })),
+        head, ingredients, rawMaterials, intake, mesLots: mes.lots, mesFeatures: mes.features, wiseupError,
+      },
+    });
+  } catch (err) {
+    console.error("[Route /ingredient/fetchWoDetail] Error:", err);
     res.status(500).json({ success: false, error: err.message });
   }
 });

@@ -182,6 +182,23 @@ LEFT JOIN USR_User u2 WITH (NOLOCK) ON u2.UserID = f.ModifiedBy
 ORDER BY f.InspectionLotID DESC, f.InspectionLotItem, f.WorkCenterOrder, f.FeatureOrder, f.FeatureSampleNumber;
 `;
 
+/** Batch ของ MES (ตั้งต้น) → { lots, features } (ล็อตตรวจรับ + ผลตรวจ) — ใช้ร่วมกับ /api/ingredient/fetchWoDetail (Batch ของเคมี / ส่วนผสม) */
+async function fetchMesByBatches(mesBatches) {
+  const list = [...new Set((mesBatches || []).map(S).filter((b) => BATCH_RE.test(b)))].slice(0, MAX_BATCHES * 4);
+  if (!list.length) return { lots: [], features: [], capped: false };
+  const pool = await connectToWiseup();
+  const request = pool.request();
+  const ps = list.map((b, i) => { request.input(`b${i}`, sql.VarChar(50), b); return `@b${i}`; });
+  // one batch: #lots lives for the whole batch, so both result sets read the same lots
+  const result = await request.query(`SET NOCOUNT ON;
+${LOTS_SQL(ps)}
+${HEAD_SQL}
+${FEAT_SQL}
+DROP TABLE #lots;`);
+  const [lots = [], features = []] = result.recordsets;
+  return { lots, features, capped: lots.length >= MAX_LOTS };
+}
+
 // ───────────────────────────────────────────── เอกสาร QC ของ Batch
 router.get("/by-batch", async (req, res) => {
   const inputs = readBatches(req.query.batch);
@@ -190,30 +207,21 @@ router.get("/by-batch", async (req, res) => {
   const map = await resolveBeforeBatches(inputs);
   const mesBatches = [...new Set([...map.values()].flatMap((s) => [...s]))].slice(0, MAX_BATCHES * 2);
 
-  let pool;
   try {
-    pool = await connectToWiseup();
+    await connectToWiseup();
   } catch (err) {
     console.error("❌ [mesdoc] WISEUP connect error:", err.message);
     return res.status(503).json({ success: false, error: DB_DOWN });
   }
 
   try {
-    const request = pool.request();
-    const ps = mesBatches.map((b, i) => { request.input(`b${i}`, sql.VarChar(50), b); return `@b${i}`; });
-    // one batch: #lots lives for the whole batch, so both result sets read the same lots
-    const result = await request.query(`SET NOCOUNT ON;
-${LOTS_SQL(ps)}
-${HEAD_SQL}
-${FEAT_SQL}
-DROP TABLE #lots;`);
-    const [lots = [], features = []] = result.recordsets;
+    const { lots, features, capped } = await fetchMesByBatches(mesBatches);
     const found = new Set(lots.map((l) => S(l.Batch)));
     const batches = inputs.map((input) => {
       const mes = [...map.get(input)];
       return { input, mesBatches: mes, found: mes.some((b) => found.has(b)) };
     });
-    res.json({ success: true, data: { lots, features, batches }, capped: lots.length >= MAX_LOTS });
+    res.json({ success: true, data: { lots, features, batches }, capped });
   } catch (err) {
     console.error("❌ [mesdoc/by-batch]", err);
     res.status(500).json({ success: false, error: err.message });
@@ -221,3 +229,4 @@ DROP TABLE #lots;`);
 });
 
 module.exports = router;
+module.exports.fetchMesByBatches = fetchMesByBatches;

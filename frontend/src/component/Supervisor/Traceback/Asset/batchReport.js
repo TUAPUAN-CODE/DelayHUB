@@ -29,6 +29,11 @@ export const buildReport = (data, codes = []) => {
   const docByKey = new Map(docs.map((d) => [d.key, d]));
   const overOf = new Map();                       // mapping_id -> the Done row is over a standard
   docs.forEach((d) => d.rows.forEach((x) => overOf.set(x.mapping_id, !!x.over_any)));
+  const woByMapping = new Map();                   // mapping_id -> [{ wo_no, basket_from, basket_to }] (WONo ที่กรอกตอนยืนยันบรรจุ)
+  (data?.wos || []).forEach((w) => {
+    if (!woByMapping.has(w.mapping_id)) woByMapping.set(w.mapping_id, []);
+    woByMapping.get(w.mapping_id).push(w);
+  });
   const pkgByMapping = new Map();
   (data?.packaging?.links || []).forEach((l) => {
     if (!pkgByMapping.has(l.mapping_id)) pkgByMapping.set(l.mapping_id, new Set());
@@ -61,6 +66,11 @@ export const buildReport = (data, codes = []) => {
     const ids = [...g.ids.keys()];
     const reports = new Set();
     ids.forEach((id) => (pkgByMapping.get(id) || []).forEach((rid) => reports.add(rid)));
+    const wos = new Map();                         // WONo -> basket ranges recorded for the mappings of this row
+    ids.forEach((id) => (woByMapping.get(id) || []).forEach((w) => {
+      if (!wos.has(w.wo_no)) wos.set(w.wo_no, new Set());
+      wos.get(w.wo_no).add(w.basket_from == null ? 'ทั้ง WO' : `B${w.basket_from}${w.basket_to != null && Number(w.basket_to) !== Number(w.basket_from) ? `-${w.basket_to}` : ''}`);
+    }));
     const myDocs = [...g.docKeys.keys()].map((k) => docByKey.get(k)).sort((a, b) => a.no.localeCompare(b.no, 'en', { numeric: true }));
     return {
       no: `TB-${i + 1}`, ...g, mapping_ids: ids,
@@ -71,6 +81,7 @@ export const buildReport = (data, codes = []) => {
       first_map: Object.fromEntries(myDocs.map((d) => [d.key, g.docKeys.get(d.key)])),   // doc key -> a mapping of this row in it
       delay_over: ids.filter((id) => overOf.get(id)).length,
       report_ids: [...reports].sort((a, b) => a - b),
+      wos: [...wos.entries()].map(([wo_no, ranges]) => ({ wo_no, ranges: [...ranges] })).sort((a, b) => a.wo_no.localeCompare(b.wo_no)),
     };
   });
 
@@ -99,6 +110,7 @@ export const delayRowView = (row) => {
 
 export const delayText = (r) => (r.docs.length ? `${r.docs.length} เอกสาร` : '—');
 export const pkgText = (r) => (r.report_ids.length ? `${r.report_ids.length} เอกสาร` : '—');
+export const woText = (r) => (r.wos?.length ? r.wos.map((w) => w.wo_no).join(', ') : '—');
 
 // key, label, value(row) = the text that is shown and exported, align, num = number in Excel, link = opens the Delay / packaging documents of the row
 export const MAIN_COLUMNS = [
@@ -116,6 +128,7 @@ export const MAIN_COLUMNS = [
   { key: 'weight', label: 'Weight Total', value: (r) => r.weight, align: 'right', num: true },
   { key: 'delay', label: 'รายงาน Delay', value: delayText, link: 'delay' },
   { key: 'pkg', label: 'รายงานบรรจุภัณฑ์', value: pkgText, link: 'pkg' },
+  { key: 'wo', label: 'WO ส่วนผสม / เคมี', value: woText, link: 'wo', wrap: true },
 ];
 
 // the Delay table on the screen = the columns of the form F3PFPV04 (the Excel / PDF form itself is printed as the form, not by these settings)

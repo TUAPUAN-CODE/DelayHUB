@@ -15,6 +15,7 @@ import { buildMesDocs } from './mesDocs';
 import { DocCard } from './MesDocView';
 import { safeFileName } from './mesDocExport';
 import MesIntakeDialog from './MesIntakeDialog';
+import WoDetailDialog from './WoDetailDialog';
 import { linkBtn, box } from './batchReportStyle';
 
 const API_URL = import.meta.env.VITE_API_URL;
@@ -98,6 +99,7 @@ const BatchReportView = forwardRef(({ form }, ref) => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [doc, setDoc] = useState(null);
   const [mesOpen, setMesOpen] = useState(false);
+  const [woRow, setWoRow] = useState(null);           // the main-table row whose ingredient WOs are shown
   const [busy, setBusy] = useState('');
   const [mesState, setMesState] = useState({ loading: false, error: '', data: null });
 
@@ -160,6 +162,7 @@ const BatchReportView = forwardRef(({ form }, ref) => {
   const mainCell = (c, r) => {
     if (c.link === 'delay' && r.docs.length) return <button type="button" style={linkBtn} onClick={() => openTb(r.no, 'delay')}>{c.value(r)}</button>;
     if (c.link === 'pkg' && r.report_ids.length) return <button type="button" style={linkBtn} onClick={() => openTb(r.no, 'pkg')}>{c.value(r)}</button>;
+    if (c.link === 'wo' && r.wos?.length) return <button type="button" style={{ ...linkBtn, whiteSpace: 'normal', textAlign: 'left' }} onClick={() => setWoRow(r)} title="ดูเคมี / ส่วนผสม · Batch · ผู้ขาย · ผลตรวจรับ">{c.value(r)}</button>;
     if (c.key === 'prod_date' && !r.day) return <Tag tone="plain">{c.value(r)}</Tag>;
     return undefined;
   };
@@ -238,6 +241,7 @@ const BatchReportView = forwardRef(({ form }, ref) => {
 
       <ColumnSettingsDialog open={settingsOpen} value={settings} onClose={() => setSettingsOpen(false)} onSave={onSaveSettings} />
       <MesIntakeDialog open={mesOpen} batches={mesBatches} onClose={() => setMesOpen(false)} />
+      <WoDetailDialog wos={woRow?.wos} title={woRow ? `${woRow.no} · ${woRow.batch || woRow.batch_2x || ''}` : ''} onClose={() => setWoRow(null)} />
       <PkgDocDialog doc={doc} model={model} onClose={() => setDoc(null)} />
     </div>
   );

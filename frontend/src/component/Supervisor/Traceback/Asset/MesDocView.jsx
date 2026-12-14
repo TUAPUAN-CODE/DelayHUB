@@ -8,6 +8,7 @@ import { T } from './tracebackUI';
 import { traceCodes } from './traceForm';
 import { buildMesDocs, MES_DOCS, PLAN_GROUPS, planGroupOf, matName } from './mesDocs';
 import { modelsToXlsx, modelsToPdf, downloadBlob, safeFileName } from './mesDocExport';
+import { mesFormToXlsx } from './mesFormXlsx';
 
 const API_URL = import.meta.env.VITE_API_URL;
 const box = { border: `1px solid ${T.line}`, borderRadius: 10, background: T.white };
@@ -88,7 +89,7 @@ export const DocCard = ({ group, busy, run, batchLabel }) => {
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <Btn variant="outline" onClick={() => setOpen((o) => !o)}>{open ? 'ซ่อนตัวอย่าง' : 'ดูตัวอย่าง'}</Btn>
-          <Btn variant="outline" disabled={!!busy} onClick={() => run(`x${doc.key}`, () => downloadBlob(modelsToXlsx(models), `${base}.xlsx`))}>
+          <Btn variant="outline" disabled={!!busy} onClick={() => run(`x${doc.key}`, async () => downloadBlob(models[0]?.form ? await mesFormToXlsx(models[0]) : modelsToXlsx(models), `${base}.xlsx`))} title={models[0]?.form ? `ฟอร์มจริง ${models[0].form}` : undefined}>
             {busy === `x${doc.key}` ? <Spinner size={14} /> : null}Excel
           </Btn>
           <Btn variant="outline" disabled={!!busy} onClick={() => run(`p${doc.key}`, () => downloadBlob(modelsToPdf(models), `${base}.pdf`))}>

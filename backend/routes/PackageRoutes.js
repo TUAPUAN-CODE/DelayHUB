@@ -9755,7 +9755,7 @@ FORMAT(
 
   // POST /pack/ingredient/wo-mapping
   // บันทึกหลายชุด WONo + ช่วง Basket ให้กับ mapping_id เดียว (ลบของเก่าทิ้งก่อนแล้วค่อยเพิ่มใหม่ทั้งชุด)
-  // body: { mapping_id: number, entries: [{ wo_no, basket_from, basket_to }] }
+  // body: { mapping_id: number, entries: [{ wo_no, basket_from, basket_to }] } — Basket ไม่บังคับ: ไม่ใส่ = ทั้ง WO (basket_from / basket_to = NULL)
   router.post("/pack/ingredient/wo-mapping", async (req, res) => {
     try {
       const { mapping_id, entries } = req.body;
@@ -9766,8 +9766,8 @@ FORMAT(
         return res.status(400).json({ success: false, error: "กรุณาระบุ entries อย่างน้อย 1 รายการ" });
       }
       for (const e of entries) {
-        if (!e.wo_no || e.basket_from == null || e.basket_from === '') {
-          return res.status(400).json({ success: false, error: "แต่ละ entry ต้องมี wo_no และ basket_from" });
+        if (!e.wo_no || !String(e.wo_no).trim()) {
+          return res.status(400).json({ success: false, error: "แต่ละ entry ต้องมี wo_no" });
         }
       }
 
@@ -9784,12 +9784,15 @@ FORMAT(
           .input("mapping_id", sql.Int, parseInt(mapping_id, 10))
           .query(`DELETE FROM dbo.HistoryIngredientWO WHERE mapping_id = @mapping_id`);
 
+        const basketOf = (v) => (v != null && v !== '' && Number.isFinite(parseInt(v, 10)) ? parseInt(v, 10) : null);
         for (const e of entries) {
+          const from = basketOf(e.basket_from);
+          const to = from === null ? null : basketOf(e.basket_to); // Basket (ถึง) อย่างเดียวไม่มีความหมาย → ทั้ง WO
           await transaction.request()
             .input("mapping_id", sql.Int, parseInt(mapping_id, 10))
             .input("wo_no", sql.NVarChar(100), String(e.wo_no).trim())
-            .input("basket_from", sql.Int, parseInt(e.basket_from, 10))
-            .input("basket_to", sql.Int, (e.basket_to != null && e.basket_to !== '') ? parseInt(e.basket_to, 10) : null)
+            .input("basket_from", sql.Int, from)
+            .input("basket_to", sql.Int, to)
             .query(`
             INSERT INTO dbo.HistoryIngredientWO (mapping_id, wo_no, basket_from, basket_to)
             VALUES (@mapping_id, @wo_no, @basket_from, @basket_to)
@@ -9800,6 +9803,11 @@ FORMAT(
         res.json({ success: true, message: "บันทึกข้อมูล WONo/Basket สำเร็จ" });
       } catch (err) {
         await safeRollback(transaction);
+        if (err.number === 515) {
+          // ฐานข้อมูลยังบังคับ basket_from (NOT NULL) — DBA รัน backend/migrations/alter_HistoryIngredientWO_basket_nullable.sql
+          console.error("❌ [POST /pack/ingredient/wo-mapping] basket_from NOT NULL:", err.message);
+          return res.status(400).json({ success: false, error: "ฐานข้อมูลยังบังคับกรอก Basket (จาก) — กรุณากรอก Basket หรือแจ้ง IT ให้รัน alter_HistoryIngredientWO_basket_nullable.sql" });
+        }
         throw err;
       }
     } catch (err) {
