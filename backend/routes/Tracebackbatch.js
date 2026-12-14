@@ -689,12 +689,14 @@ router.get('/batch-link', async (req, res) => {
 // รายงาน Batch (แท็บ "รายงาน Batch" หน้า Traceback): ทุกรายการ (mapping) ที่ใช้ Batch ตามเงื่อนไข + รายงาน Delay + เอกสารใช้บรรจุภัณฑ์ที่เกี่ยวข้อง
 //   GET /batch-report?batch=&mat=&mat_name=&code=&doc_no=&line=&pack_status=&from=&to=   (เงื่อนไขเดียวกับ /batch-link)
 //   rows      : 1 แถวต่อ (mapping × คู่ Batch) + mat_2x + เวลาบรรจุเสร็จ (หน้าเว็บจัดกลุ่ม/แยกแถวตามวันที่และ Mat เอง)
-//   delay     : แถวรายงานควบคุมเวลา F3PFPF67 ของทุก mapping (สูตรเดียวกับหน้า Delay / DocHUB: lib/delayExport.js)
-//   packaging : เอกสารใช้บรรจุภัณฑ์ (PackagingUsageReport) ที่ช่วงเวลาใช้ [start, stop) ครอบเวลาบรรจุเสร็จของรายการ และเป็นไลน์เดียวกัน
-//               (เงื่อนไขเดียวกับใบสอบกลับ /detail) พร้อมรายการทั้งเอกสาร และ mapping ที่เกี่ยวข้องของแต่ละบรรทัด
+//   docs      : เอกสาร Delay (F3PFPV04) ของกะที่วัตถุดิบแต่ละตัวอยู่ = วันที่ + กะ (DS 06:00-17:30 / NS ที่เหลือ ตามเวลาบรรจุเสร็จ) + ไลน์ — ทุกแถว Done ของกะนั้นทั้งเอกสาร (แถวดิบของหน้า Done: ใช้สร้างฟอร์มได้เลย)
+//   packaging : เอกสารใช้บรรจุภัณฑ์ (PackagingUsageReport) เต็มฉบับ ที่มีรายการใดรายการหนึ่งช่วงใช้ [start, stop) ครอบเวลาบรรจุเสร็จของแถวใดแถวหนึ่งในเอกสาร Delay และเป็นไลน์เดียวกัน
+//               (เงื่อนไขเดียวกับใบสอบกลับ /detail); links = mapping ที่ค้นเจอ → เอกสาร
 //   อ่านอย่างเดียว (NOLOCK) จำกัด 3000 mapping
 // ═════════════════════════════════════════════════
 const REPORT_MAX_MAPPINGS = 3000;
+const REPORT_MAX_DOCS = 30;        // เอกสาร Delay (วัน + กะ + ไลน์) ต่อการค้นหาหนึ่งครั้ง
+const REPORT_MAX_PKG_DOCS = 300;   // เอกสารบรรจุภัณฑ์ต่อการค้นหาหนึ่งครั้ง
 const PKG_WINDOW_MIN = 720; // ช่วงใช้บรรจุภัณฑ์ที่ยาวเกิน 12 ชม. ถือว่าคีย์ผิด (เท่ากับ MAX_PKG_WINDOW_MIN ของ traceback.js)
 
 router.get('/batch-report', async (req, res) => {
@@ -765,34 +767,73 @@ router.get('/batch-report', async (req, res) => {
             r = await rowsQuery(false);
         }
         const rows = r.recordset;
-        const ids = [...new Set(rows.map((x) => x.mapping_id))].slice(0, REPORT_MAX_MAPPINGS);
-        const capped = rows.length >= REPORT_MAX_MAPPINGS * 2 || ids.length >= REPORT_MAX_MAPPINGS;
-        const out = { rows, delay: [], packaging: { reports: [], links: [] }, capped, errors: {} };
-        if (!ids.length) return res.json({ success: true, data: out });
-        const idText = ids.join(',');
+        const matchedIds = [...new Set(rows.map((x) => x.mapping_id))].slice(0, REPORT_MAX_MAPPINGS);
+        const out = { rows, docs: [], packaging: { reports: [], links: [] }, capped: rows.length >= REPORT_MAX_MAPPINGS * 2 || matchedIds.length >= REPORT_MAX_MAPPINGS, errors: {} };
+        if (!matchedIds.length) return res.json({ success: true, data: out });
 
-        // ── รายงาน Delay (F3PFPF67) ─────────────────────────────────────
+        // ── เอกสาร Delay ของกะ: วันที่ + กะ + ไลน์ (วันที่/กะ ตามเวลาบรรจุเสร็จ: Sheet/Asset/shiftTime.js) ─────────────────
+        //    วัตถุดิบที่ค้นเจอแต่ละตัว → เอกสารของกะนั้น → ดึงทุกแถว Done ของไลน์นั้นในกะนั้นมาทั้งเอกสาร (สูตรเดียวกับหน้า Delay / F3PFPV04)
+        const { loadMods, toFormLines } = require('../lib/delayExport');
+        const { shift: shiftMod } = await loadMods();
+        const docOf = new Map();                       // key -> { key, work_day, shift, line, matched_ids:Set }
+        const keyOf = (packTime, line) => {
+            const wd = shiftMod.workDayOf(packTime);
+            const sh = shiftMod.shiftOf(packTime);
+            return wd && sh && line ? { key: `${wd}|${sh}|${line}`, work_day: wd, shift: sh, line } : null;
+        };
+        rows.forEach((x) => {
+            const k = keyOf(x.pack_date, x.line);
+            x.doc_key = k ? k.key : null;
+            if (!k) return;
+            if (!docOf.has(k.key)) docOf.set(k.key, { ...k, matched_ids: new Set() });
+            docOf.get(k.key).matched_ids.add(x.mapping_id);
+        });
+        let docs = [...docOf.values()].sort((a, b) => a.work_day.localeCompare(b.work_day) || (a.shift === b.shift ? 0 : a.shift === 'DS' ? -1 : 1) || a.line.localeCompare(b.line, 'th', { numeric: true }));
+        if (docs.length > REPORT_MAX_DOCS) { docs = docs.slice(0, REPORT_MAX_DOCS); out.docs_capped = true; out.capped = true; }
+        const rowDoc = new Map();                      // mapping_id -> doc key (every row of every document, for the packaging link)
         try {
-            const { buildMappingQuery } = require('./SheetRoutes');
-            const { ensureFlowColumns } = require('../lib/flowDelay');
-            const { toFormLines } = require('../lib/delayExport');
-            await ensureFlowColumns(pool);
-            const d = await pool.request()
-                .input('mlimit', sql.Int, ids.length)
-                .input('ids', sql.NVarChar(sql.MAX), idText)
-                .query(buildMappingQuery('ids'));
-            const lines = await toFormLines(d.recordset);
-            const before = new Map(d.recordset.map((x) => [x.mapping_id, x.batch_before]));
-            out.delay = lines.map((l) => ({ ...l, batch_before: before.get(l.mapping_id) || null }));
+            if (docs.length) {
+                const { buildMappingQuery } = require('./SheetRoutes');
+                const { ensureFlowColumns } = require('../lib/flowDelay');
+                const days = docs.map((d) => d.work_day).sort();
+                const dayAfter = (ymd) => { const d = new Date(`${ymd}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
+                const dFrom = days[0];
+                const dTo = dayAfter(days[days.length - 1]);   // the night shift of the last day runs into the next calendar day
+                if ((new Date(dTo) - new Date(dFrom)) / 86400000 > 62) throw new Error('ช่วงวันที่ของผลลัพธ์กว้างเกิน 62 วัน — ใส่เงื่อนไขให้แคบลง');
+                await ensureFlowColumns(pool);
+                const d = await pool.request()
+                    .input('mlimit', sql.Int, 2147483647)
+                    .input('date_from', sql.Date, dFrom)
+                    .input('date_to', sql.Date, dTo)
+                    .input('q', sql.NVarChar(100), '')
+                    .input('q_like', sql.NVarChar(110), '%%')
+                    .query(buildMappingQuery('done', { dated: true }));
+                const byKey = new Map(docs.map((x) => [x.key, x]));
+                d.recordset.forEach((x) => {
+                    const k = keyOf(x.sc_pack_date, x.rmm_line_name);
+                    const doc = k && byKey.get(k.key);
+                    if (!doc) return;
+                    (doc.rows || (doc.rows = [])).push(x);
+                });
+                for (const doc of docs) {
+                    doc.rows = (doc.rows || []).sort((a, b) => String(a.sc_pack_date).localeCompare(String(b.sc_pack_date)) || a.mapping_id - b.mapping_id);
+                    const lines = await toFormLines(doc.rows);
+                    doc.rows = doc.rows.map((x, i) => ({ ...x, over_any: !!lines[i].over_any }));
+                    doc.rows.forEach((x) => rowDoc.set(x.mapping_id, doc.key));
+                    doc.matched_ids = [...doc.matched_ids].filter((id) => rowDoc.get(id) === doc.key);
+                }
+            }
         } catch (e) {
             console.error('❌ [traceback/batch-report] delay:', e.message);
             out.errors.delay = e.message;
+            docs.forEach((doc) => { doc.rows = doc.rows || []; doc.matched_ids = [...(doc.matched_ids || [])]; });
         }
 
-        // ── เอกสารใช้บรรจุภัณฑ์: ช่วงใช้ครอบเวลาบรรจุเสร็จ + ไลน์เดียวกัน ──────────
+        // ── เอกสารใช้บรรจุภัณฑ์: แถวใดแถวหนึ่งในเอกสาร Delay ที่ช่วงใช้ครอบเวลาบรรจุเสร็จ + ไลน์เดียวกัน → ดึงเอกสารเต็มฉบับ ──────────
         try {
+            const allIds = [...new Set([...rowDoc.keys(), ...matchedIds])].slice(0, 6000);
             const links = (await pool.request()
-                .input('ids', sql.NVarChar(sql.MAX), idText)
+                .input('ids', sql.NVarChar(sql.MAX), allIds.join(','))
                 .query(`
         WITH H AS (
           SELECT h.mapping_id, h.rmm_line_name, h.sc_pack_date,
@@ -800,7 +841,7 @@ router.get('/batch-report', async (req, res) => {
           FROM History h WITH (NOLOCK)
           WHERE h.mapping_id IN (SELECT TRY_CAST(value AS INT) FROM STRING_SPLIT(@ids, N','))
         )
-        SELECT DISTINCT H.mapping_id, d.detail_id, d.report_id
+        SELECT DISTINCT H.mapping_id, d.report_id
         FROM H
         JOIN PackagingUsageDetail d WITH (NOLOCK)
           ON d.start_time <= H.sc_pack_date AND d.stop_time > H.sc_pack_date
@@ -809,21 +850,23 @@ router.get('/batch-report', async (req, res) => {
           AND d.start_time IS NOT NULL AND d.stop_time IS NOT NULL
           AND DATEDIFF(MINUTE, d.start_time, d.stop_time) BETWEEN 0 AND ${PKG_WINDOW_MIN}
           AND COALESCE(d.line_name, r.line_name) = H.rmm_line_name`)).recordset;
-            out.packaging.links = links;
-            const reportIds = [...new Set(links.map((l) => l.report_id).filter((x) => x != null))].slice(0, 1000);
+            const matchedSet = new Set(matchedIds);
+            out.packaging.links = links.filter((l) => matchedSet.has(l.mapping_id));
+            const reportIds = [...new Set(links.map((l) => l.report_id).filter((x) => x != null))].slice(0, REPORT_MAX_PKG_DOCS);
+            if (links.length && reportIds.length >= REPORT_MAX_PKG_DOCS) out.capped = true;
             if (reportIds.length) {
-                const rq = pool.request().input('rids', sql.NVarChar(sql.MAX), reportIds.join(','));
-                const ridCond = 'IN (SELECT TRY_CAST(value AS INT) FROM STRING_SPLIT(@rids, N\',\'))';
+                const ridText = reportIds.join(',');
+                const ridCond = "IN (SELECT TRY_CAST(value AS INT) FROM STRING_SPLIT(@rids, N','))";
                 const [hd, dt] = await Promise.all([
-                    rq.query(`
+                    pool.request().input('rids', sql.NVarChar(sql.MAX), ridText).query(`
           SELECT r.report_id, CONVERT(VARCHAR(10), r.report_date, 120) AS report_date, r.shift, r.plant, r.package_type,
                  r.reported_by, r.qc_supervisor, r.line_name, r.machine_name, r.status,
                  CONVERT(VARCHAR(16), r.created_at, 120) AS created_at
           FROM PackagingUsageReport r WITH (NOLOCK) WHERE r.report_id ${ridCond}`),
-                    pool.request().input('rids', sql.NVarChar(sql.MAX), reportIds.join(',')).query(`
-          SELECT d.detail_id, d.report_id, d.code, d.material_no, d.lot_no, d.box_no, d.batch_no, d.hu_no, d.line_name,
-                 CONVERT(VARCHAR(10), d.produce_date, 120) AS produce_date, CONVERT(VARCHAR(10), d.receive_date, 120) AS receive_date,
-                 CONVERT(VARCHAR(16), d.start_time, 120) AS start_time, CONVERT(VARCHAR(16), d.stop_time, 120) AS stop_time,
+                    pool.request().input('rids', sql.NVarChar(sql.MAX), ridText).query(`
+          SELECT d.detail_id, d.report_id, d.code, d.material_no, d.lot_no, d.box_no, d.batch_no, d.hu_no, d.qty, d.ink, d.roll_no, d.side,
+                 CONVERT(VARCHAR(19), d.produce_date, 120) AS produce_date, CONVERT(VARCHAR(10), d.receive_date, 120) AS receive_date,
+                 CONVERT(VARCHAR(19), d.start_time, 120) AS start_time, CONVERT(VARCHAR(19), d.stop_time, 120) AS stop_time,
                  d.qty_received, d.qty_used, d.qty_damaged, d.qty_remaining, d.remark
           FROM PackagingUsageDetail d WITH (NOLOCK) WHERE d.report_id ${ridCond}
           ORDER BY d.report_id, d.detail_id`),
@@ -832,12 +875,20 @@ router.get('/batch-report', async (req, res) => {
                 dt.recordset.forEach((x) => { if (!det.has(x.report_id)) det.set(x.report_id, []); det.get(x.report_id).push(x); });
                 out.packaging.reports = hd.recordset
                     .map((h) => ({ ...h, details: det.get(h.report_id) || [] }))
-                    .sort((a, b) => String(b.report_date || '').localeCompare(String(a.report_date || '')) || b.report_id - a.report_id);
+                    .sort((a, b) => String(a.report_date || '').localeCompare(String(b.report_date || '')) || a.report_id - b.report_id);
+                const plantOf = new Map(out.packaging.reports.map((x) => [x.report_id, x.plant]));
+                docs.forEach((doc) => {
+                    const mine = new Set(links.filter((l) => rowDoc.get(l.mapping_id) === doc.key).map((l) => l.report_id));
+                    doc.report_ids = [...mine].filter((id) => plantOf.has(id)).sort((a, b) => a - b);
+                    doc.plant = [...new Set(doc.report_ids.map((id) => plantOf.get(id)).filter(Boolean))].join(', ');
+                });
             }
         } catch (e) {
             console.error('❌ [traceback/batch-report] packaging:', e.message);
             out.errors.packaging = e.message;
         }
+        docs.forEach((doc) => { doc.report_ids = doc.report_ids || []; doc.plant = doc.plant || ''; });
+        out.docs = docs;
 
         res.json({ success: true, data: out });
     } catch (err) {

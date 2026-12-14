@@ -1692,7 +1692,7 @@ const PlantLineSummaryTab = ({ lines, activeReports }) => {
 };
 
 // ─── PDF Export (เอกสารรายฉบับ — คงรูปแบบเดิม เป็นภาษาไทยเสมอ) ─────────────────
-const createReportPdfDoc = () => {
+export const createReportPdfDoc = () => {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   try {
     doc.addFileToVFS('Sarabun.ttf', thSarabunBase64);
@@ -1703,8 +1703,37 @@ const createReportPdfDoc = () => {
   return doc;
 };
 
+// the columns and rows of the form F3QCSM21 of ONE document (shared by the PDF below and the Traceback "รายงาน Batch" Excel export)
+export const buildReportFormRows = (report, details) => {
+  const pouch   = isPouchSachetLine(report.line_name); // Ink / Roll No. / Side
+  const showQty = needsQtyCols(report.line_name);       // รับ / ใช้ / เสีย / คงเหลือ (Pouch/Sachet + Cup 4/5)
+  const wide    = pouch || showQty;                     // ตารางกว้างกว่าปกติ → ลดขนาดฟอนต์
+
+  const baseHeaders = ['Line', 'Code', 'Material No.', 'Lot No.', 'Box No.',
+    'วันที่ผลิต / เวลา', 'วันที่รับเข้า', 'Batch No.', 'HU No.',
+    'เวลาเริ่มปล่อย', 'เวลาหยุดปล่อย', 'จำนวน', 'หมายเหตุ'];
+  const pdfHeaders = [
+    ...baseHeaders.slice(0, 9),
+    ...(pouch ? POUCH_COLS_MID : []),
+    ...baseHeaders.slice(9),
+    ...(showQty ? POUCH_COLS_END : []),
+  ];
+
+  const rows = details.map(d => {
+    const base = [
+      report.line_name || '-', d.code || '', d.material_no || '', d.lot_no || '', d.box_no || '',
+      fmtDT(d.produce_date), fmtDate(d.receive_date), d.batch_no || '', d.hu_no || '',
+    ];
+    const mid  = pouch   ? [d.ink || '', d.roll_no || '', d.side || ''] : [];
+    const tail = [fmtDT(d.start_time), fmtDT(d.stop_time), d.qty ?? '', d.remark || ''];
+    const end  = showQty ? [d.qty_received ?? '', d.qty_used ?? '', d.qty_damaged ?? '', d.qty_remaining ?? ''] : [];
+    return [...base, ...mid, ...tail, ...end];
+  });
+  return { wide, pdfHeaders, rows, pkgTypes: PKG_TYPES, dateText: fmtDate(report.report_date) };
+};
+
 // draws ONE document (starting on the current page of `doc`) — used by the single export and the combined export of the history list
-const drawReportPdf = (doc, report, details) => {
+export const drawReportPdf = (doc, report, details) => {
   const pageW  = doc.internal.pageSize.getWidth();
   const margin = 10;
   const dateStr = fmtDate(report.report_date);
@@ -1754,30 +1783,7 @@ const drawReportPdf = (doc, report, details) => {
     doc.setTextColor(20, 20, 20);
   }
 
-  const pouch   = isPouchSachetLine(report.line_name); // Ink / Roll No. / Side
-  const showQty = needsQtyCols(report.line_name);       // รับ / ใช้ / เสีย / คงเหลือ (Pouch/Sachet + Cup 4/5)
-  const wide    = pouch || showQty;                     // ตารางกว้างกว่าปกติ → ลดขนาดฟอนต์
-
-  const baseHeaders = ['Line', 'Code', 'Material No.', 'Lot No.', 'Box No.',
-    'วันที่ผลิต / เวลา', 'วันที่รับเข้า', 'Batch No.', 'HU No.',
-    'เวลาเริ่มปล่อย', 'เวลาหยุดปล่อย', 'จำนวน', 'หมายเหตุ'];
-  const pdfHeaders = [
-    ...baseHeaders.slice(0, 9),
-    ...(pouch ? POUCH_COLS_MID : []),
-    ...baseHeaders.slice(9),
-    ...(showQty ? POUCH_COLS_END : []),
-  ];
-
-  const rows = details.map(d => {
-    const base = [
-      report.line_name || '-', d.code || '', d.material_no || '', d.lot_no || '', d.box_no || '',
-      fmtDT(d.produce_date), fmtDate(d.receive_date), d.batch_no || '', d.hu_no || '',
-    ];
-    const mid  = pouch   ? [d.ink || '', d.roll_no || '', d.side || ''] : [];
-    const tail = [fmtDT(d.start_time), fmtDT(d.stop_time), d.qty ?? '', d.remark || ''];
-    const end  = showQty ? [d.qty_received ?? '', d.qty_used ?? '', d.qty_damaged ?? '', d.qty_remaining ?? ''] : [];
-    return [...base, ...mid, ...tail, ...end];
-  });
+  const { wide, pdfHeaders, rows } = buildReportFormRows(report, details);
 
   const colCount = pdfHeaders.length;
   while (rows.length < 14) rows.push(Array(colCount).fill(''));
