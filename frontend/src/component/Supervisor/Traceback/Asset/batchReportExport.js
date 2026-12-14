@@ -85,10 +85,10 @@ export const exportReportPdf = async (model, parts = ALL, name = 'รายง�
   }
   if (parts.products && model.products?.length) {          // FORWARD: the products made while the packaging was in use
     nextPage();
-    const cols = ['Product Code', 'Batch', 'Production date', 'Line', 'Used time (Begin - End)', 'ใช้ (Material / Batch)', 'เอกสารบรรจุภัณฑ์'];
+    const cols = ['Product Code', 'Batch', 'Mat', 'วัตถุดิบ', 'Batch ตั้งต้น', 'WO ส่วนผสม / เคมี', 'Production date', 'Line', 'Used time (Begin - End)', 'ใช้ (Material / Batch)', 'เอกสารบรรจุภัณฑ์'];
     autoTable(doc, {
       head: [cols],
-      body: model.products.map((x) => [x.product_code, x.batch, x.prod_date, x.line, x.used, x.matched, String(x.report_id)]),
+      body: model.products.map((x) => [x.product_code, x.batch, x.mat || '', x.mat_name || '', x.batch_before || '', x.woText || '', x.prod_date, x.line, x.used, x.matched, String(x.report_id)]),
       startY: 20,
       styles: { font: 'Sarabun', fontSize: 8, cellPadding: 1, lineColor: [203, 223, 239], lineWidth: 0.1, textColor: [15, 39, 64], overflow: 'linebreak' },
       headStyles: { font: 'Sarabun', fontStyle: 'bold', fillColor: BLUE, textColor: 255 },

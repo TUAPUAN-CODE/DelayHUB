@@ -15,7 +15,7 @@ const sql = require('mssql');
 const router = express.Router();
 console.log('✅ Tracebackbatch.js loaded');
 
-const { connectToDatabase } = require('../database/db');
+const { connectToDatabase, connectToDatabaseWC } = require('../database/db');
 
 const S = v => (v == null ? '' : String(v).trim());
 const MAX_PARAMS = 900;   // กันชน SQL Server limit 2100 parameters
@@ -1034,14 +1034,16 @@ router.get('/pkg-usage', async (req, res) => {
             WHERE h.mapping_id IN (SELECT mapping_id FROM C)
           )
           SELECT TOP 20000 W.report_id, W.detail_id, H.mapping_id, p.code AS product_code, p.doc_no,
-                 bx.batch_after AS batch, H.rmm_line_name AS line,
+                 bx.batch_after AS batch, bx.batch_before, rm.mat, rm.mat_name, H.rmm_line_name AS line,
                  CONVERT(VARCHAR(16), H.sc_pack_date, 120) AS pack_date
           FROM H
           JOIN W ON H.rmm_line_name = W.line AND H.sc_pack_date > W.s AND H.sc_pack_date <= W.e
           JOIN TrolleyRMMapping rmm WITH (NOLOCK) ON rmm.mapping_id = H.mapping_id
           LEFT JOIN ProdRawMat pr WITH (NOLOCK) ON rmm.tro_production_id = pr.prod_rm_id
           LEFT JOIN Production p WITH (NOLOCK) ON pr.prod_id = p.prod_id
-          OUTER APPLY (SELECT STRING_AGG(bb.batch_after, ', ') AS batch_after FROM Batch bb WITH (NOLOCK) WHERE bb.mapping_id = rmm.mapping_id) bx
+          LEFT JOIN RawMat rm WITH (NOLOCK) ON pr.mat = rm.mat
+          OUTER APPLY (SELECT STRING_AGG(bb.batch_after, ', ') AS batch_after, STRING_AGG(bb.batch_before, ', ') AS batch_before
+                       FROM Batch bb WITH (NOLOCK) WHERE bb.mapping_id = rmm.mapping_id) bx
           WHERE H.rn = 1 AND H.sc_pack_date IS NOT NULL
           ORDER BY H.sc_pack_date DESC`);
                 products = r.recordset;
@@ -1050,9 +1052,162 @@ router.get('/pkg-usage', async (req, res) => {
             console.error('❌ [traceback/pkg-usage] products:', e.message);
             errors.products = e.message;
         }
-        res.json({ success: true, data: { reports, products, capped, errors } });
+        // WO ส่วนผสม / เคมี ของผลิตภัณฑ์แต่ละรายการ (กรอกตอนยืนยันบรรจุ) → หน้าเว็บเปิดรายละเอียดเคมีด้วย /api/ingredient/fetchWoDetail
+        let wos = [];
+        const pids = [...new Set(products.map((x) => x.mapping_id))];
+        if (pids.length) {
+            try { wos = await woOfMappings(pool, pids); } catch (e) {
+                console.error('❌ [traceback/pkg-usage] wo:', e.message);
+                errors.wo = e.message;
+            }
+        }
+        res.json({ success: true, data: { reports, products, wos, capped, errors } });
     } catch (err) {
         console.error('❌ [traceback/pkg-usage]', err);
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+
+/** WONo ที่กรอกตอนยืนยันบรรจุ (HistoryIngredientWO) ของรายการ (mapping) — 1 แถวต่อ mapping × WONo */
+async function woOfMappings(pool, ids) {
+    return (await pool.request()
+        .input('ids', sql.NVarChar(sql.MAX), ids.join(','))
+        .query(`
+        SELECT w.mapping_id, LTRIM(RTRIM(w.wo_no)) AS wo_no, MIN(w.basket_from) AS basket_from, MAX(w.basket_to) AS basket_to
+        FROM HistoryIngredientWO w WITH (NOLOCK)
+        WHERE w.mapping_id IN (SELECT TRY_CAST(value AS INT) FROM STRING_SPLIT(@ids, N','))
+          AND w.wo_no IS NOT NULL AND LTRIM(RTRIM(w.wo_no)) <> ''
+        GROUP BY w.mapping_id, LTRIM(RTRIM(w.wo_no))`)).recordset;
+}
+
+
+// ── GET /api/traceback/ing-usage?batch=A,B ─────────────────────────────────────────────────────────
+// สอบไปข้างหน้าจาก Batch ของเคมี / ส่วนผสม (แท็บ "รายงานการใช้เคมี / ส่วนผสม"):
+//   WC (ITC.SCC.IVDB.WGTCHR): Batch เคมี → ตะกร้าที่ชั่งใส่จริง → WONo (+ วันที่ / กะ / Product / ไลน์ของ WO)
+//   WISEUP: Batch เคมี → ผู้ขาย / ใบรับ (fetchIntakeByBatch — ใช้ไม่ได้ก็ยังเห็นข้อมูลส่วนอื่น)
+//   PFCM: WONo → HistoryIngredientWO → รายการวัตถุดิบ (mapping) ที่ใช้ WO นั้น (ช่วงตะกร้าที่บันทึกต้องทับตะกร้าที่ใช้ Batch นี้ — ไม่มีช่วง = ทั้ง WO)
+//   อ่านอย่างเดียว (NOLOCK)
+const ING_MAX_BATCHES = 30;
+const ING_MAX_WOS = 500;
+const ING_MAX_MAPPINGS = 5000;
+router.get('/ing-usage', async (req, res) => {
+    try {
+        const batches = [...new Set(S(req.query.batch).split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z0-9_\-./]{2,40}$/.test(x)))].slice(0, ING_MAX_BATCHES);
+        if (!batches.length) return res.status(400).json({ success: false, error: 'กรุณาใส่ Batch ของเคมี / ส่วนผสม อย่างน้อย 1 Batch' });
+        const errors = {};
+
+        const poolWC = await connectToDatabaseWC().catch((e) => { console.error('❌ [traceback/ing-usage] WC pool:', e.message); return null; });
+        if (!poolWC) return res.status(503).json({ success: false, error: 'เชื่อมต่อฐานข้อมูล WC (ระบบชั่งส่วนผสม) ไม่ได้' });
+
+        // 1) Batch เคมี → WONo × รหัสเคมี (ตะกร้าที่ใช้ / น้ำหนักรวม / เวลาผสม)
+        const rqB = poolWC.request();
+        const pB = batches.map((b, i) => { rqB.input(`b${i}`, sql.NVarChar(50), b); return `@b${i}`; }).join(',');
+        const chem = (await rqB.query(`
+          SELECT TOP 5000 UPPER(LTRIM(RTRIM(bt.BatchNo))) AS BatchNo, w.WONo, b.MixType, i.IngdntCode AS Code, MAX(i.IngdntName) AS Name,
+                 COUNT(DISTINCT a.BasketId) AS Baskets, MIN(b.BasketNumber) AS BasketFrom, MAX(b.BasketNumber) AS BasketTo,
+                 STRING_AGG(CAST(b.BasketNumber AS VARCHAR(MAX)), ',') AS BasketList,
+                 CAST(SUM(a.NetWt) AS DECIMAL(18,3)) AS NetWt,
+                 CONVERT(VARCHAR(16), MIN(COALESCE(a.MixingTime, b.MixingTime)), 120) AS MixFirst,
+                 CONVERT(VARCHAR(16), MAX(COALESCE(a.MixingEndTime, a.MixingTime, b.MixingTime)), 120) AS MixLast
+          FROM dbo.TunaPackingIngredientBatches bt WITH (NOLOCK)
+          JOIN dbo.TunaPackingIngredientActuals a WITH (NOLOCK) ON a.BatchId = bt.Id
+          JOIN dbo.TunaPackingIngredientBaskets b WITH (NOLOCK) ON b.Id = a.BasketId
+          JOIN dbo.TunaPackingWOes w WITH (NOLOCK) ON w.Id = b.WOId
+          JOIN dbo.TunaPackingIngredients i WITH (NOLOCK) ON i.Id = a.IngdntId
+          WHERE bt.BatchNo IN (${pB})
+          GROUP BY UPPER(LTRIM(RTRIM(bt.BatchNo))), w.WONo, b.MixType, i.IngdntCode
+          ORDER BY MIN(COALESCE(a.MixingTime, b.MixingTime)) DESC`)).recordset;
+
+        const woList = [...new Set(chem.map((x) => S(x.WONo)).filter(Boolean))];
+        const capped = woList.length > ING_MAX_WOS || chem.length >= 5000;
+        const wos = woList.slice(0, ING_MAX_WOS);
+
+        // 2) หัว WO (วันที่ / กะ / Product / ไลน์) — ฐาน WC ใช้ OPENJSON ไม่ได้ (compat level) จึงส่งทีละพารามิเตอร์ (≤ 500)
+        let woHead = [];
+        if (wos.length) {
+            try {
+                const rqW = poolWC.request();
+                const pW = wos.map((w, i) => { rqW.input(`w${i}`, sql.NVarChar(40), w); return `@w${i}`; }).join(',');
+                woHead = (await rqW.query(`
+          SELECT w.WONo, CONVERT(VARCHAR(10), lw.Date, 120) AS WODate, lw.shiftText, lw.ProductCode, lw.packLine, lw.MixType
+          FROM dbo.TunaPackingWOes w WITH (NOLOCK)
+          LEFT JOIN dbo.vw_ngdnt_listWOes lw ON lw.Id = w.Id
+          WHERE w.WONo IN (${pW})`)).recordset;
+            } catch (e) {
+                console.error('❌ [traceback/ing-usage] wo head:', e.message);
+                errors.woHead = e.message;
+            }
+        }
+
+        // 3) WISEUP: ผู้ขาย / ใบรับ ของ Batch เคมี
+        const intake = {};
+        const found = [...new Set(chem.map((x) => x.BatchNo))];
+        if (found.length) {
+            try {
+                const { fetchIntakeByBatch } = require('./Tracebackwiseup');
+                const im = await fetchIntakeByBatch(found, { withFeatures: false, withReceipts: false });
+                for (const [b, v] of im.entries()) intake[b] = v;
+            } catch (e) {
+                console.error('❌ [traceback/ing-usage] WISEUP:', e.message);
+                errors.wiseup = 'เชื่อมต่อ WISEUP (MES) ไม่ได้ — ไม่มีข้อมูลผู้ขาย';
+            }
+        }
+
+        // 4) PFCM: WONo → รายการวัตถุดิบ
+        let rows = [];
+        let links = [];
+        if (wos.length) {
+            const pool = await connectToDatabase();
+            if (!pool) return res.status(503).json({ success: false, error: 'Database unavailable' });
+            const hw = (await pool.request().input('wos', sql.NVarChar(sql.MAX), wos.join(',')).query(`
+          SELECT DISTINCT w.mapping_id, LTRIM(RTRIM(w.wo_no)) AS wo_no, w.basket_from, w.basket_to
+          FROM HistoryIngredientWO w WITH (NOLOCK)
+          WHERE w.wo_no IN (SELECT LTRIM(RTRIM(value)) FROM STRING_SPLIT(@wos, N','))`)).recordset;   // wo_no ถูก trim ตอนบันทึกแล้ว — ไม่ครอบฟังก์ชันเพื่อให้ใช้ดัชนีได้
+            // ตะกร้าที่ใช้ Batch แต่ละตัวใน WO นั้น
+            const basketsOf = new Map();          // `${wo}|${batch}` -> Set(basket)
+            chem.forEach((c) => {
+                const k = `${S(c.WONo)}|${c.BatchNo}`;
+                if (!basketsOf.has(k)) basketsOf.set(k, new Set());
+                String(c.BasketList || '').split(',').filter(Boolean).forEach((n) => basketsOf.get(k).add(Number(n)));
+            });
+            const seen = new Set();
+            hw.forEach((w) => {
+                const s = w.basket_from == null ? null : Number(w.basket_from);
+                const e = w.basket_to == null ? s : Number(w.basket_to);
+                found.forEach((batch) => {
+                    const bs = basketsOf.get(`${w.wo_no}|${batch}`);
+                    if (!bs) return;
+                    const hit = s == null || !bs.size || [...bs].some((n) => n >= s && n <= e);
+                    const k = `${w.mapping_id}|${w.wo_no}|${batch}`;
+                    if (hit && !seen.has(k)) { seen.add(k); links.push({ mapping_id: w.mapping_id, wo_no: w.wo_no, batch, basket_from: w.basket_from, basket_to: w.basket_to }); }
+                });
+            });
+            const ids = [...new Set(links.map((l) => l.mapping_id))].slice(0, ING_MAX_MAPPINGS);
+            if (ids.length) {
+                rows = (await pool.request().input('ids', sql.NVarChar(sql.MAX), ids.join(',')).query(`
+          SELECT rmm.mapping_id, rmm.weight_RM, rm.mat, rm.mat_name, p.doc_no, p.code AS product_code, rmm.rmm_line_name AS line,
+                 bx.batch_before, bx.batch_after, CONVERT(VARCHAR(16), h.sc_pack_date, 120) AS pack_date
+          FROM TrolleyRMMapping rmm WITH (NOLOCK)
+          LEFT JOIN ProdRawMat pr WITH (NOLOCK) ON rmm.tro_production_id = pr.prod_rm_id
+          LEFT JOIN RawMat rm WITH (NOLOCK) ON pr.mat = rm.mat
+          LEFT JOIN Production p WITH (NOLOCK) ON pr.prod_id = p.prod_id
+          OUTER APPLY (SELECT STRING_AGG(bb.batch_before, ', ') AS batch_before, STRING_AGG(bb.batch_after, ', ') AS batch_after
+                       FROM Batch bb WITH (NOLOCK) WHERE bb.mapping_id = rmm.mapping_id) bx
+          OUTER APPLY (SELECT TOP 1 hh.sc_pack_date FROM History hh WITH (NOLOCK) WHERE hh.mapping_id = rmm.mapping_id ORDER BY hh.hist_id DESC) h
+          WHERE rmm.mapping_id IN (SELECT TRY_CAST(value AS INT) FROM STRING_SPLIT(@ids, N','))
+          ORDER BY h.sc_pack_date DESC, rmm.mapping_id DESC`)).recordset;
+                const keep = new Set(ids);
+                links = links.filter((l) => keep.has(l.mapping_id));
+            }
+        }
+
+        res.json({
+            success: true,
+            data: { batches, missing: batches.filter((b) => !found.includes(b)), chem, woHead, intake, links, rows, capped: capped || links.length > ING_MAX_MAPPINGS, errors },
+        });
+    } catch (err) {
+        console.error('❌ [traceback/ing-usage]', err);
         res.status(500).json({ success: false, error: err.message });
     }
 });
