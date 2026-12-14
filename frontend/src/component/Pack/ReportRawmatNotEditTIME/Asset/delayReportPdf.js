@@ -31,7 +31,8 @@ export const formatDateTimeForPDF = (dateTimeStr) => {
  */
 export const buildDelayReportPdf = (dataRows, sigData = {}, meta = {}) => {
   const { exportDate = '', exportShift = '', exportLine = '', exportPlant = '' } = meta;
-  const doc = new jsPDF('l', 'mm', 'a4');
+  // meta.appendTo = a jsPDF to continue (Traceback "รายงาน Batch": several documents in one file): this form starts on a NEW page of it
+  const doc = meta.appendTo || new jsPDF('l', 'mm', 'a4');
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const margin = 5;
@@ -258,7 +259,7 @@ export const buildDelayReportPdf = (dataRows, sigData = {}, meta = {}) => {
   const totalPages = Math.ceil(dataRows.length / minRows);
 
   for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
-    if (pageNum > 1) doc.addPage();
+    if (pageNum > 1 || meta.appendTo) doc.addPage();
     drawPageHeader(pageNum, totalPages);
     drawTableHeader();
 

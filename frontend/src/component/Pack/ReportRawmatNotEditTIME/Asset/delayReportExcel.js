@@ -8,8 +8,8 @@ import {
 } from './delayReportCore';
 import { reportRemark } from '../../../Sheet/Asset/fishBatch';
 
-const FIRST_ROW = 11;
-const ROWS_PER_PAGE = 17;
+export const FIRST_ROW = 11;
+export const ROWS_PER_PAGE = 17;
 const BATCH_COLS = ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
 
 const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -23,7 +23,7 @@ const hm = (min) => (min === null || min === undefined || Number.isNaN(min) ? ''
 const colNo = (ref) => ref.replace(/\d+$/, '').split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
 
 /** set (or create) cell `ref` in the sheet XML keeping its style; value '' clears it */
-const setCell = (xml, ref, value) => {
+export const setCell = (xml, ref, value) => {
   const rowNo = ref.replace(/^[A-Z]+/, '');
   const cellRe = new RegExp(`<c r="${ref}"([^>]*?)(/>|>[\\s\\S]*?</c>)`);
   const m = xml.match(cellRe);
@@ -45,7 +45,7 @@ const setCell = (xml, ref, value) => {
 };
 
 /** แถวหน้า Done / Report → ค่าของ 1 บรรทัดในแบบฟอร์ม */
-const lineOf = (row) => {
+export const lineOf = (row) => {
   const m = getRemappedRow(row);
   const sp = isSpecialGroup(row);
   const batch = String(row.batch_after ?? '').split(',')[0].trim();
@@ -74,7 +74,7 @@ const lineOf = (row) => {
  * ช่องข้อมูล (แถว 11–27) ให้ใช้ตัวอักษรปกติเหมือนกันทั้งตาราง: แบบฟอร์มเดิมตั้งบางคอลัมน์ (เวลา / ดีเลย์) เป็นตัวหนา-เอียง
  * → สร้าง style ใหม่ที่เหมือนเดิมทุกอย่าง (เส้น รูปแบบตัวเลข การจัดวาง) แต่ใช้ฟอนต์ของคอลัมน์ที่เป็นตัวปกติ
  */
-const normalizeDataFonts = (sheetXml, stylesXml) => {
+export const normalizeDataFonts = (sheetXml, stylesXml) => {
   const fontsBlock = stylesXml.match(/<fonts[^>]*>([\s\S]*?)<\/fonts>/);
   const xfsMatch = stylesXml.match(/(<cellXfs[^>]*>)([\s\S]*?)(<\/cellXfs>)/);
   if (!fontsBlock || !xfsMatch) return { sheetXml, stylesXml };
@@ -107,7 +107,7 @@ const normalizeDataFonts = (sheetXml, stylesXml) => {
   return { sheetXml: out, stylesXml: newStyles };
 };
 
-const fillSheet = (xml, rows, meta, page, pages) => {
+export const fillSheet = (xml, rows, meta, page, pages) => {
   let s = xml;
   s = setCell(s, 'A4', `Date: ${meta.exportDate || '................'}   Shift: ${meta.exportShift || '........'}   Line: ${meta.exportLine || '................'}`);
   s = setCell(s, 'T4', `Plant: ${meta.exportPlant || '................'}`);
