@@ -685,5 +685,166 @@ router.get('/batch-link', async (req, res) => {
     }
 });
 
+// ═════════════════════════════════════════════════
+// รายงาน Batch (แท็บ "รายงาน Batch" หน้า Traceback): ทุกรายการ (mapping) ที่ใช้ Batch ตามเงื่อนไข + รายงาน Delay + เอกสารใช้บรรจุภัณฑ์ที่เกี่ยวข้อง
+//   GET /batch-report?batch=&mat=&mat_name=&code=&doc_no=&line=&pack_status=&from=&to=   (เงื่อนไขเดียวกับ /batch-link)
+//   rows      : 1 แถวต่อ (mapping × คู่ Batch) + mat_2x + เวลาบรรจุเสร็จ (หน้าเว็บจัดกลุ่ม/แยกแถวตามวันที่และ Mat เอง)
+//   delay     : แถวรายงานควบคุมเวลา F3PFPF67 ของทุก mapping (สูตรเดียวกับหน้า Delay / DocHUB: lib/delayExport.js)
+//   packaging : เอกสารใช้บรรจุภัณฑ์ (PackagingUsageReport) ที่ช่วงเวลาใช้ [start, stop) ครอบเวลาบรรจุเสร็จของรายการ และเป็นไลน์เดียวกัน
+//               (เงื่อนไขเดียวกับใบสอบกลับ /detail) พร้อมรายการทั้งเอกสาร และ mapping ที่เกี่ยวข้องของแต่ละบรรทัด
+//   อ่านอย่างเดียว (NOLOCK) จำกัด 3000 mapping
+// ═════════════════════════════════════════════════
+const REPORT_MAX_MAPPINGS = 3000;
+const PKG_WINDOW_MIN = 720; // ช่วงใช้บรรจุภัณฑ์ที่ยาวเกิน 12 ชม. ถือว่าคีย์ผิด (เท่ากับ MAX_PKG_WINDOW_MIN ของ traceback.js)
+
+router.get('/batch-report', async (req, res) => {
+    try {
+        const batches = [...new Set(S(req.query.batch).split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter(Boolean))].slice(0, 50);
+        const mat = S(req.query.mat);
+        const matName = S(req.query.mat_name);
+        const code = S(req.query.code);
+        const docNo = S(req.query.doc_no);
+        const line = S(req.query.line);
+        const from = DATE_RE.test(S(req.query.from)) ? S(req.query.from) : '';
+        const to = DATE_RE.test(S(req.query.to)) ? S(req.query.to) : from;
+        const packStatus = ['packed', 'unpacked', 'all'].includes(S(req.query.pack_status)) ? S(req.query.pack_status) : 'packed';
+        if (!batches.length && !mat && !matName && !code && !docNo && !line && !from) {
+            return res.status(400).json({ success: false, error: 'กรุณาใส่เงื่อนไขอย่างน้อย 1 อย่าง (Batch / Mat / Code / เอกสาร / ไลน์ / วันที่)' });
+        }
+        const pool = await connectToDatabase();
+        if (!pool) return res.status(503).json({ success: false, error: 'เชื่อมต่อฐานข้อมูลไม่ได้' });
+
+        const rowsQuery = (withMat2x) => {
+            const request = pool.request()
+                .input('mat', sql.NVarChar(50), mat)
+                .input('mat_name', sql.NVarChar(200), matName)
+                .input('code', sql.NVarChar(50), code)
+                .input('doc_no', sql.NVarChar(50), docNo)
+                .input('line', sql.NVarChar(50), line)
+                .input('has_range', sql.Bit, from ? 1 : 0)
+                .input('from', sql.DateTime, from ? new Date(from) : new Date(0))
+                .input('to', sql.DateTime, to ? new Date(to) : new Date(0))
+                .input('limit', sql.Int, REPORT_MAX_MAPPINGS * 2);
+            batches.forEach((b, i) => request.input(`b${i}`, sql.NVarChar(50), b));
+            const inList = batches.map((_, i) => `@b${i}`).join(',');
+            const batchCond = batches.length ? `AND (bt.batch_before IN (${inList}) OR bt.batch_after IN (${inList}))` : '';
+            const packCond = packStatus === 'packed' ? 'AND h.sc_pack_date IS NOT NULL' : packStatus === 'unpacked' ? 'AND h.sc_pack_date IS NULL' : '';
+            return request.query(`
+  SELECT TOP (@limit)
+      bt.batch_before, bt.batch_after, rmm.mapping_id, rmm.tro_id, rmm.weight_RM,
+      rm.mat, rm.mat_name, rmg.rm_type_id, p.doc_no, p.code AS product_code, rmm.rmm_line_name AS line,
+      ${withMat2x ? '(SELECT TOP (1) m2.mat_2x FROM Mat m2 WITH (NOLOCK) WHERE m2.mapping_id = rmm.mapping_id ORDER BY m2.mat_2x DESC)' : 'CAST(NULL AS NVARCHAR(100))'} AS mat_2x,
+      CONVERT(VARCHAR(16), h.sc_pack_date, 120) AS pack_date
+  FROM Batch bt WITH (NOLOCK)
+  JOIN TrolleyRMMapping rmm WITH (NOLOCK) ON rmm.mapping_id = bt.mapping_id
+  LEFT JOIN RMForProd rmf WITH (NOLOCK) ON rmf.rmfp_id = rmm.rmfp_id
+  LEFT JOIN ProdRawMat pr WITH (NOLOCK) ON rmm.tro_production_id = pr.prod_rm_id
+  LEFT JOIN RawMat rm WITH (NOLOCK) ON pr.mat = rm.mat
+  LEFT JOIN Production p WITH (NOLOCK) ON pr.prod_id = p.prod_id
+  LEFT JOIN RawMatGroup rmg WITH (NOLOCK) ON rmf.rm_group_id = rmg.rm_group_id
+  OUTER APPLY (
+      SELECT TOP 1 hh.sc_pack_date FROM History hh WITH (NOLOCK)
+      WHERE hh.mapping_id = rmm.mapping_id ORDER BY hh.hist_id DESC
+  ) h
+  WHERE (@mat = '' OR rm.mat = @mat)
+    AND (@mat_name = '' OR rm.mat_name = @mat_name)
+    AND (@code = '' OR p.code = @code)
+    AND (@doc_no = '' OR p.doc_no = @doc_no)
+    AND (@line = '' OR rmm.rmm_line_name = @line)
+    ${batchCond}
+    ${packCond}
+    AND (@has_range = 0 OR h.sc_pack_date IS NULL OR (h.sc_pack_date >= @from AND h.sc_pack_date < DATEADD(DAY, 1, @to)))
+  ORDER BY h.sc_pack_date DESC, rmm.mapping_id DESC`);
+        };
+        let r;
+        try {
+            r = await rowsQuery(true);
+        } catch (e) {
+            // a database without the Mat table: the report still works, Mat 2X stays empty
+            console.warn('⚠️ [traceback/batch-report] Mat 2x ข้าม:', e.message);
+            r = await rowsQuery(false);
+        }
+        const rows = r.recordset;
+        const ids = [...new Set(rows.map((x) => x.mapping_id))].slice(0, REPORT_MAX_MAPPINGS);
+        const capped = rows.length >= REPORT_MAX_MAPPINGS * 2 || ids.length >= REPORT_MAX_MAPPINGS;
+        const out = { rows, delay: [], packaging: { reports: [], links: [] }, capped, errors: {} };
+        if (!ids.length) return res.json({ success: true, data: out });
+        const idText = ids.join(',');
+
+        // ── รายงาน Delay (F3PFPF67) ─────────────────────────────────────
+        try {
+            const { buildMappingQuery } = require('./SheetRoutes');
+            const { ensureFlowColumns } = require('../lib/flowDelay');
+            const { toFormLines } = require('../lib/delayExport');
+            await ensureFlowColumns(pool);
+            const d = await pool.request()
+                .input('mlimit', sql.Int, ids.length)
+                .input('ids', sql.NVarChar(sql.MAX), idText)
+                .query(buildMappingQuery('ids'));
+            const lines = await toFormLines(d.recordset);
+            const before = new Map(d.recordset.map((x) => [x.mapping_id, x.batch_before]));
+            out.delay = lines.map((l) => ({ ...l, batch_before: before.get(l.mapping_id) || null }));
+        } catch (e) {
+            console.error('❌ [traceback/batch-report] delay:', e.message);
+            out.errors.delay = e.message;
+        }
+
+        // ── เอกสารใช้บรรจุภัณฑ์: ช่วงใช้ครอบเวลาบรรจุเสร็จ + ไลน์เดียวกัน ──────────
+        try {
+            const links = (await pool.request()
+                .input('ids', sql.NVarChar(sql.MAX), idText)
+                .query(`
+        WITH H AS (
+          SELECT h.mapping_id, h.rmm_line_name, h.sc_pack_date,
+                 ROW_NUMBER() OVER (PARTITION BY h.mapping_id ORDER BY h.hist_id DESC) AS rn
+          FROM History h WITH (NOLOCK)
+          WHERE h.mapping_id IN (SELECT TRY_CAST(value AS INT) FROM STRING_SPLIT(@ids, N','))
+        )
+        SELECT DISTINCT H.mapping_id, d.detail_id, d.report_id
+        FROM H
+        JOIN PackagingUsageDetail d WITH (NOLOCK)
+          ON d.start_time <= H.sc_pack_date AND d.stop_time > H.sc_pack_date
+        LEFT JOIN PackagingUsageReport r WITH (NOLOCK) ON r.report_id = d.report_id
+        WHERE H.rn = 1 AND H.sc_pack_date IS NOT NULL
+          AND d.start_time IS NOT NULL AND d.stop_time IS NOT NULL
+          AND DATEDIFF(MINUTE, d.start_time, d.stop_time) BETWEEN 0 AND ${PKG_WINDOW_MIN}
+          AND COALESCE(d.line_name, r.line_name) = H.rmm_line_name`)).recordset;
+            out.packaging.links = links;
+            const reportIds = [...new Set(links.map((l) => l.report_id).filter((x) => x != null))].slice(0, 1000);
+            if (reportIds.length) {
+                const rq = pool.request().input('rids', sql.NVarChar(sql.MAX), reportIds.join(','));
+                const ridCond = 'IN (SELECT TRY_CAST(value AS INT) FROM STRING_SPLIT(@rids, N\',\'))';
+                const [hd, dt] = await Promise.all([
+                    rq.query(`
+          SELECT r.report_id, CONVERT(VARCHAR(10), r.report_date, 120) AS report_date, r.shift, r.plant, r.package_type,
+                 r.reported_by, r.qc_supervisor, r.line_name, r.machine_name, r.status,
+                 CONVERT(VARCHAR(16), r.created_at, 120) AS created_at
+          FROM PackagingUsageReport r WITH (NOLOCK) WHERE r.report_id ${ridCond}`),
+                    pool.request().input('rids', sql.NVarChar(sql.MAX), reportIds.join(',')).query(`
+          SELECT d.detail_id, d.report_id, d.code, d.material_no, d.lot_no, d.box_no, d.batch_no, d.hu_no, d.line_name,
+                 CONVERT(VARCHAR(10), d.produce_date, 120) AS produce_date, CONVERT(VARCHAR(10), d.receive_date, 120) AS receive_date,
+                 CONVERT(VARCHAR(16), d.start_time, 120) AS start_time, CONVERT(VARCHAR(16), d.stop_time, 120) AS stop_time,
+                 d.qty_received, d.qty_used, d.qty_damaged, d.qty_remaining, d.remark
+          FROM PackagingUsageDetail d WITH (NOLOCK) WHERE d.report_id ${ridCond}
+          ORDER BY d.report_id, d.detail_id`),
+                ]);
+                const det = new Map();
+                dt.recordset.forEach((x) => { if (!det.has(x.report_id)) det.set(x.report_id, []); det.get(x.report_id).push(x); });
+                out.packaging.reports = hd.recordset
+                    .map((h) => ({ ...h, details: det.get(h.report_id) || [] }))
+                    .sort((a, b) => String(b.report_date || '').localeCompare(String(a.report_date || '')) || b.report_id - a.report_id);
+            }
+        } catch (e) {
+            console.error('❌ [traceback/batch-report] packaging:', e.message);
+            out.errors.packaging = e.message;
+        }
+
+        res.json({ success: true, data: out });
+    } catch (err) {
+        console.error('❌ [traceback/batch-report]', err);
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 module.exports = router;
 module.exports.decodeBatches = decodeBatches;
