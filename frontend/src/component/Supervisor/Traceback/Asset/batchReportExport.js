@@ -82,6 +82,20 @@ export const exportReportPdf = async (model, parts = ALL, name = 'รายง�
     used = true;
     if (blankFirst) { doc.deletePage(1); docPage.forEach((v, k) => docPage.set(k, v - 1)); }
   }
+  if (parts.products && model.products?.length) {          // FORWARD: the products made while the packaging was in use
+    nextPage();
+    const cols = ['Product Code', 'Batch', 'Production date', 'Line', 'Used time (Begin - End)', 'ใช้ (Material / Batch)', 'เอกสารบรรจุภัณฑ์'];
+    autoTable(doc, {
+      head: [cols],
+      body: model.products.map((x) => [x.product_code, x.batch, x.prod_date, x.line, x.used, x.matched, String(x.report_id)]),
+      startY: 20,
+      styles: { font: 'Sarabun', fontSize: 8, cellPadding: 1, lineColor: [203, 223, 239], lineWidth: 0.1, textColor: [15, 39, 64], overflow: 'linebreak' },
+      headStyles: { font: 'Sarabun', fontStyle: 'bold', fillColor: BLUE, textColor: 255 },
+      alternateRowStyles: { fillColor: [245, 249, 253] },
+      margin: { left: 7, right: 7, top: 20, bottom: 9 },
+      didDrawPage: () => pageHeader(doc, logo, 'ผลิตภัณฑ์ที่ใช้บรรจุภัณฑ์ (FORWARD traceability)', cond),
+    });
+  }
   if (parts.pkg && reports.length) {
     const { drawReportPdf } = await import('../../../Pack/UsePKG/Asset/Table');
     reports.forEach((p) => {

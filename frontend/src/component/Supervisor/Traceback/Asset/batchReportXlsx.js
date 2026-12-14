@@ -10,6 +10,7 @@ import { fillSheet, setCell, ROWS_PER_PAGE, FIRST_ROW, normalizeDataFonts } from
 import { toReportRow, visibleColumns } from './batchReport';
 
 const MAIN_SHEET = 'หน้าหลัก';
+const PRODUCT_SHEET = 'ผลิตภัณฑ์ที่ใช้';   // FORWARD: the products made while the packaging was in use (tab "รายงานการใช้บรรจุภัณฑ์")
 const INDEX_SHEET = 'รายการเอกสาร';   // the list of the packaging documents (tab "รายงานการใช้บรรจุภัณฑ์"): the first sheet, every document sheet links back to it
 const NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
@@ -94,7 +95,7 @@ const widthOf = (header, body, min = 8, max = 40) => header.map((h, i) => {
 
 /* ═══ sheet names ════════════════════════════════════════════════════════ */
 const nameMaker = () => {
-  const used = new Set(['ตาราง delay (2)', 'ตาราง delay', MAIN_SHEET.toLowerCase(), INDEX_SHEET.toLowerCase()]);
+  const used = new Set(['ตาราง delay (2)', 'ตาราง delay', MAIN_SHEET.toLowerCase(), INDEX_SHEET.toLowerCase(), PRODUCT_SHEET.toLowerCase()]);
   return (raw) => {
     const base = String(raw).replace(/[\\/?*[\]:']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || 'Sheet';
     let name = base; let n = 2;
@@ -189,6 +190,20 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
     addSheet(INDEX_SHEET, plainSheet({
       rows: sheetRows, cols: widthOf(header, body), freeze: 4, merges: ['A1:J1', 'A2:J2'], filter: `A4:J${4 + body.length}`,
     }));
+  }
+
+  /* ── ผลิตภัณฑ์ที่ใช้บรรจุภัณฑ์ (FORWARD): Product Code / Batch / วันผลิต / Line / เวลาที่ใช้ / เอกสารอ้างอิง (กดไปที่ Sheet ของเอกสาร) ── */
+  if (parts.products && model.products?.length) {
+    const header = ['Product Code', 'Batch', 'Production date', 'Line', 'Used time (Begin - End)', 'ใช้ (Material / Batch)', 'เอกสารรายงานการใช้บรรจุภัณฑ์'];
+    const body = model.products.map((x) => [x.product_code, x.batch, x.prod_date, x.line, x.used, x.matched,
+      pkgNameOf.has(x.report_id) ? { v: x.report_id, s: st.link, link: { sheet: pkgNameOf.get(x.report_id), ref: 'A1' } } : x.report_id]
+      .map((c) => (c && typeof c === 'object' ? c : { v: c ?? '', s: st.cell })));
+    const sheetRows = [
+      [{ v: 'ผลิตภัณฑ์ที่ใช้บรรจุภัณฑ์ (FORWARD traceability)', s: st.title }], [{ v: cond || '', s: st.bold }],
+      [parts.index ? { v: '← กลับรายการเอกสาร', s: st.linkAlone, link: { sheet: INDEX_SHEET, ref: 'A1' } } : null],
+      header.map((h) => ({ v: h, s: st.head })), ...body,
+    ];
+    addSheet(PRODUCT_SHEET, plainSheet({ rows: sheetRows, cols: widthOf(header, body), freeze: 4, merges: ['A1:G1', 'A2:G2'], filter: `A4:G${4 + body.length}` }));
   }
 
   /* ── หน้าหลัก ── */
