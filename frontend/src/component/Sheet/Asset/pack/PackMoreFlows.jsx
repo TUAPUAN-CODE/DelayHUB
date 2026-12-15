@@ -344,6 +344,8 @@ const PackMoreFlows = forwardRef(({ onDone, onNotify }, ref) => {
     try {
       // one after another: rows of one trolley that is cleared by the cut (out of the cold room, waiting check-in) must not lock each other
       const cleared = new Set();
+      let woFailCount = 0;          // rows that were confirmed but whose WONo could not be saved
+      let woFailReason = '';
       for (const row of multi.rows) {
         const res = await axios.post(`${API_URL}/api/pack/mixed/delay-time/test`, {
           mapping_id: row.mapping_id,
@@ -355,15 +357,25 @@ const PackMoreFlows = forwardRef(({ onDone, onNotify }, ref) => {
         }, { timeout: 15000 });
         if (!res.data?.success) throw new Error(res.data?.message || 'Confirm failed');
         if (res.data.clearedTrolley) cleared.add(res.data.clearedTrolley);
-        if (entries.length) await axios.post(`${API_URL}/api/pack/ingredient/wo-mapping`, { mapping_id: row.mapping_id, entries });
+        if (entries.length) {
+          // the confirm above is already saved: a WONo that cannot be saved must not stop the other rows, and must be reported as what it is
+          try {
+            await axios.post(`${API_URL}/api/pack/ingredient/wo-mapping`, { mapping_id: row.mapping_id, entries });
+          } catch (woErr) {
+            console.error('[PackMoreFlows] wo-mapping error:', woErr);
+            woFailCount += 1;
+            if (!woFailReason) woFailReason = woErr.response?.data?.error || woErr.response?.data?.message || woErr.message;
+          }
+        }
       }
-      onNotify?.(`ยืนยันข้อมูลสำเร็จ ${multi.rows.length} รายการ${cleared.size ? ` · เคลียร์รถเข็น ${[...cleared].join(", ")} แล้ว` : ''}`);
+      const confirmedText = `ยืนยันข้อมูลสำเร็จ ${multi.rows.length} รายการ${cleared.size ? ` · เคลียร์รถเข็น ${[...cleared].join(", ")} แล้ว` : ''}`;
+      onNotify?.(woFailCount ? `${confirmedText} แต่บันทึก WONo ไม่สำเร็จ ${woFailCount} รายการ: ${woFailReason}` : confirmedText);
       setMulti(null);
       reset();
       onDone?.();
     } catch (err) {
       console.error('[PackMoreFlows] confirm error:', err);
-      onNotify?.(`ยืนยันข้อมูลไม่สำเร็จ: ${err.response?.data?.message || err.message}`);
+      onNotify?.(`ยืนยันข้อมูลไม่สำเร็จ: ${err.response?.data?.error || err.response?.data?.message || err.message}`);
       onDone?.(); // some rows may have been saved
     } finally { busy.current = false; }
   };
