@@ -360,7 +360,9 @@ const PackMoreFlows = forwardRef(({ onDone, onNotify }, ref) => {
         if (entries.length) {
           // the confirm above is already saved: a WONo that cannot be saved must not stop the other rows, and must be reported as what it is
           try {
-            await axios.post(`${API_URL}/api/pack/ingredient/wo-mapping`, { mapping_id: row.mapping_id, entries });
+            // the confirm splits the row: the packed weight becomes a NEW mapping (newMappingId) and the source keeps the rest, so the WONo belongs to the new one
+            // (saved on the source it showed as "ยังไม่บรรจุ" with weight 0 in Traceback and the packed lot had no WO)
+            await axios.post(`${API_URL}/api/pack/ingredient/wo-mapping`, { mapping_id: res.data.newMappingId || row.mapping_id, entries });
           } catch (woErr) {
             console.error('[PackMoreFlows] wo-mapping error:', woErr);
             woFailCount += 1;
