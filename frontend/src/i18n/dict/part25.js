@@ -94,6 +94,9 @@ export default {
   "โหมดแก้ไขเปิดอยู่ — เลือกวันที่ใดก็ได้": ["Edit mode is on — any date can be picked"],
   "เอกสารที่เลยเวลาตัดกะแล้วจะถูกย้ายไปแท็บ \"เสร็จสิ้น\" อัตโนมัติ — เปิดโหมดแก้ไขไว้เพื่อเพิ่ม/แก้แถวต่อได้": ["A document past its shift cut-off moves to the \"Done\" tab automatically — keep edit mode on to add / edit its rows"],
 
+  // packing confirm: the confirm is saved but the WONo is not
+  "{x} แต่บันทึก WONo ไม่สำเร็จ {x} รายการ: {x}": ["{x} but the WONo could not be saved for {x} rows: {x}"],
+
   // messages from the API
   "เลือกช่วงวันที่ได้ไม่เกิน {x} วัน": ["You can pick at most {x} days"],
   "กรุณาระบุรหัสส่วนผสม": ["Please give the ingredient code"],
