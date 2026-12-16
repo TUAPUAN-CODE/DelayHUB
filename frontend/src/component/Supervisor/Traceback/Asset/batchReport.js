@@ -59,7 +59,8 @@ export const buildReport = (data, codes = []) => {
 
   // order: the searched Batch order first, then the newest production day, then line / document
   const rank = (b) => { const i = codes.indexOf(b.batch); const j = codes.indexOf(b.batch_2x); return Math.min(i < 0 ? 999 : i, j < 0 ? 999 : j); };
-  const list = [...groups.values()].sort((a, b) => rank(a) - rank(b) || a.batch.localeCompare(b.batch)
+  // a row whose Weight Total is 0 is not shown (the confirm of the packing splits the lot: the source keeps 0 kg and no pack time) — also left out of the exports
+  const list = [...groups.values()].filter((g) => [...g.ids.values()].some((w) => w > 0)).sort((a, b) => rank(a) - rank(b) || a.batch.localeCompare(b.batch)
     || (b.day || '').localeCompare(a.day || '') || a.line.localeCompare(b.line) || a.doc_no.localeCompare(b.doc_no) || a.mat.localeCompare(b.mat));
 
   const tbRows = list.map((g, i) => {
