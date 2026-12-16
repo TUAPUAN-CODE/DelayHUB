@@ -149,7 +149,7 @@ const StatusFixDialog = ({ open, row, hu, onClose, onSaved }) => {
             {slotOffer && <FormControlLabel control={<Checkbox size="small" checked={autoSlot} onChange={(e) => setAutoSlot(e.target.checked)} />} label="จัดช่องว่างในห้องเย็นให้รถเข็นอัตโนมัติ" />}
             {slotOffer && autoSlot && (
               <TextField select size="small" label="ห้องเย็น" value={slotRoom} onChange={(e) => setSlotRoom(e.target.value)} SelectProps={{ native: true }} InputLabelProps={{ shrink: true }}
-                helperText={slotRoom === AUTO_ROOM ? "ไม่เลือกห้อง: ระบบหาช่องว่างให้ (ห้อง 1, 2, 3, 4, 5, 7 ก่อน · ห้อง 8 เป็นตัวเลือกสุดท้าย)" : "ระบบจะจัดรถเข็นเข้าช่องว่างแรกของห้องนี้"}>
+                helperText={slotRoom === AUTO_ROOM ? "ไม่เลือกห้อง: ระบบหาช่องว่างให้ (ห้อง 1, 2, 3, 4, 5, 7 ก่อน · ห้อง 8 เป็นตัวเลือกสุดท้าย)" : "ระบบจะจัดรถเข็นเข้าช่องว่างแรกของห้องนี้ (ถ้ารถเข็นจอดอยู่ห้องอื่น จะย้ายมาห้องนี้ทั้งคัน)"}>
                 <option value={AUTO_ROOM}>อัตโนมัติ (ให้ระบบเลือกห้อง)</option>
                 {SLOT_ROOMS.map((c) => {
                   const free = freeByRoom ? freeByRoom[c] : null;

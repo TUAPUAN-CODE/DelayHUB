@@ -1170,7 +1170,8 @@ const sheetEditHandler = (opts = {}) => async (req, res) => {
       }
       // body.assign_slot: put the trolley into the first free slot of AUTO_SLOT_CS (the trolley number is required): Slot.tro_id + Trolley.cs_id/slot_id/tro_status,
       // the same columns that moving a trolley to another slot writes (/coldstorage/moveslot). A trolley that already stands in a slot keeps it.
-      // body.assign_cs (optional): the room the user chose — only that room is searched; it must be one of AUTO_SLOT_CS
+      // body.assign_cs (optional): the room the user chose — only that room is searched; it must be one of AUTO_SLOT_CS.
+      //   A trolley that stands in ANOTHER room is moved: it takes a free slot of the chosen room and its old slot is emptied (same as /coldstorage/moveslot).
       let assignedSlot = null;
       if (body.assign_slot === true) {
         const wantCs = body.assign_cs === undefined || body.assign_cs === null || body.assign_cs === "" ? null : Number(body.assign_cs);
@@ -1183,11 +1184,9 @@ const sheetEditHandler = (opts = {}) => async (req, res) => {
         const troId = String(tro);
         const stands = await new sql.Request(tx).input("t", sql.VarChar(4), troId)
           .query("SELECT TOP 1 cs_id, slot_id FROM Slot WITH (UPDLOCK, HOLDLOCK) WHERE tro_id = @t");
-        if (stands.recordset.length && wantCs !== null && Number(stands.recordset[0].cs_id) !== wantCs) {
-          await safeRollback(tx);
-          return res.status(409).json({ success: false, error: `รถเข็น ${troId} จอดอยู่ห้อง ${stands.recordset[0].cs_id} ช่อง ${stands.recordset[0].slot_id} แล้ว — ใช้เมนูย้ายช่องจอดถ้าต้องการย้ายห้อง` });
-        }
-        if (stands.recordset.length) {
+        const from = stands.recordset[0] || null;
+        const moving = Boolean(from) && wantCs !== null && Number(from.cs_id) !== wantCs;
+        if (from && !moving) {
           assignedSlot = { cs_id: stands.recordset[0].cs_id, slot_id: stands.recordset[0].slot_id, kept: true };
         } else {
           const pr = new sql.Request(tx);
@@ -1207,8 +1206,12 @@ const sheetEditHandler = (opts = {}) => async (req, res) => {
           if (!took.rowsAffected[0]) { await safeRollback(tx); return res.status(409).json({ success: false, error: "ช่องจอดถูกใช้ไปก่อนแล้ว กรุณาลองอีกครั้ง" }); }
           await new sql.Request(tx).input("t", sql.VarChar(4), troId).input("cs", sql.Int, pick.cs_id).input("sl", sql.VarChar(50), String(pick.slot_id))
             .query("UPDATE Trolley SET cs_id = @cs, slot_id = @sl, tro_status = 0, rsrv_timestamp = NULL WHERE tro_id = @t");
-          assignedSlot = { cs_id: pick.cs_id, slot_id: pick.slot_id, kept: false };
-          extraLog.push({ tn: "Slot", cn: "tro_id", ov: null, nv: `${troId} (ห้อง ${pick.cs_id} ช่อง ${pick.slot_id})` });
+          if (moving) {
+            await new sql.Request(tx).input("t", sql.VarChar(4), troId).input("cs", sql.Int, from.cs_id).input("sl", sql.VarChar(50), String(from.slot_id))
+              .query("UPDATE Slot SET tro_id = NULL, status = '/sheet/edit' WHERE cs_id = @cs AND slot_id = @sl AND tro_id = @t");
+          }
+          assignedSlot = { cs_id: pick.cs_id, slot_id: pick.slot_id, kept: false, moved_from: moving ? { cs_id: from.cs_id, slot_id: from.slot_id } : null };
+          extraLog.push({ tn: "Slot", cn: "tro_id", ov: moving ? `${troId} (ห้อง ${from.cs_id} ช่อง ${from.slot_id})` : null, nv: `${troId} (ห้อง ${pick.cs_id} ช่อง ${pick.slot_id})` });
         }
       }
       const virtSets = applied.filter((x) => x.def.t === "virt");
@@ -1310,7 +1313,8 @@ const sheetEditHandler = (opts = {}) => async (req, res) => {
       invalidateSheetCache();
       console.log(`✅ [Sheet edit] mapping ${mappingId} โดย user ${user.user_id ?? "-"}: ${applied.map((x) => x.col).join(", ")}`);
       res.json({ success: true, changed: applied.length, assigned_slot: assignedSlot,
-        message: assignedSlot && !assignedSlot.kept ? `แก้ไขสำเร็จ · จัดรถเข็นเข้าห้อง ${assignedSlot.cs_id} ช่อง ${assignedSlot.slot_id}` : `แก้ไขข้อมูล ${applied.length} ช่องสำเร็จ` });
+        message: assignedSlot && assignedSlot.moved_from ? `แก้ไขสำเร็จ · ย้ายรถเข็นจากห้อง ${assignedSlot.moved_from.cs_id} ช่อง ${assignedSlot.moved_from.slot_id} ไปห้อง ${assignedSlot.cs_id} ช่อง ${assignedSlot.slot_id}`
+          : assignedSlot && !assignedSlot.kept ? `แก้ไขสำเร็จ · จัดรถเข็นเข้าห้อง ${assignedSlot.cs_id} ช่อง ${assignedSlot.slot_id}` : `แก้ไขข้อมูล ${applied.length} ช่องสำเร็จ` });
     } catch (err) {
       await safeRollback(tx);
       throw err;
