@@ -21,6 +21,9 @@ const NO_TROLLEY = { value: "", label: "ไม่อยู่บนรถเข�
 // rooms the server may put the trolley in (same list and order as AUTO_SLOT_CS in backend routes/SheetRoutes.js; room 8 last)
 const SLOT_ROOMS = [1, 2, 3, 4, 5, 7, 8];
 const AUTO_ROOM = "";
+// "อยู่ในห้องเย็น" = these two values (the preset, or picked by hand in the two fields)
+const IN_COLD = { stay_place: "เข้าห้องเย็น", dest: "ห้องเย็น" };
+const isInCold = (v) => Boolean(v) && v.stay_place === IN_COLD.stay_place && v.dest === IN_COLD.dest;
 
 const withCurrent = (list, cur) => (cur && !list.some((o) => o.value === cur) ? [{ value: cur, label: cur }, ...list] : list);
 
@@ -32,7 +35,7 @@ const StatusFixDialog = ({ open, row, hu, onClose, onSaved }) => {
   const [vals, setVals] = useState({ rm_status: "", stay_place: "", dest: "", tro_id: "" });
   const [opts, setOpts] = useState({ dest: [], stay: [], tro: [] });
   const [release, setRelease] = useState(true);
-  const [slotOffer, setSlotOffer] = useState(false); // the preset "อยู่ในห้องเย็น" was picked: offer the automatic slot
+  const [presetCold, setPresetCold] = useState(false); // the preset "อยู่ในห้องเย็น" was picked
   const [autoSlot, setAutoSlot] = useState(false); // preset "อยู่ในห้องเย็น": the server puts the trolley into the first free slot (rooms 1-5, 7, then 8)
   const [slotRoom, setSlotRoom] = useState(AUTO_ROOM); // "" = any room in the order above, else the cs_id the user chose
   const [freeByRoom, setFreeByRoom] = useState(null); // cs_id -> free slots (display only; the server checks again)
@@ -43,8 +46,13 @@ const StatusFixDialog = ({ open, row, hu, onClose, onSaved }) => {
   useEffect(() => {
     if (!open || !row) return;
     setVals({ rm_status: row.rm_status ?? "", stay_place: row.stay_place ?? "", dest: row.dest ?? "", tro_id: row.tro_id ?? "" });
-    setReason(""); setError(""); setRelease(true); setAutoSlot(false); setSlotOffer(false); setSlotRoom(AUTO_ROOM);
+    setReason(""); setError(""); setRelease(true); setAutoSlot(false); setPresetCold(false); setSlotRoom(AUTO_ROOM);
   }, [open, row]);
+
+  // the mapping goes INTO the cold room (preset, or stay_place/dest picked by hand): a trolley is required and the automatic slot is offered.
+  // A mapping that is already in the cold room is not asked again when only another field is edited.
+  const slotOffer = isInCold(vals) && (presetCold || !isInCold(row));
+  useEffect(() => { setAutoSlot(slotOffer); if (!slotOffer) setSlotRoom(AUTO_ROOM); }, [slotOffer]);
 
   useEffect(() => {
     if (!open || !slotOffer) return undefined;
@@ -90,7 +98,7 @@ const StatusFixDialog = ({ open, row, hu, onClose, onSaved }) => {
     return built.find((r) => r.mapping_id === row.mapping_id)?.__status || null;
   }, [row, hu, vals]);
 
-  const apply = (p) => { setVals((s) => ({ ...s, ...p.values, ...(p.noTrolley ? { tro_id: "" } : {}) })); setAutoSlot(Boolean(p.assignSlot)); setSlotOffer(Boolean(p.assignSlot)); setSlotRoom(AUTO_ROOM); };
+  const apply = (p) => { setVals((s) => ({ ...s, ...p.values, ...(p.noTrolley ? { tro_id: "" } : {}) })); setPresetCold(Boolean(p.assignSlot)); setSlotRoom(AUTO_ROOM); };
   // "อยู่ในห้องเย็น" means the material stands on a trolley in a cold room: a trolley number is required
   const needTrolley = slotOffer && !vals.tro_id;
   const clearsTrolley = "tro_id" in changes && changes.tro_id === null;
