@@ -1168,7 +1168,7 @@ const sheetEditHandler = (opts = {}) => async (req, res) => {
           await safeRollback(tx); return res.status(400).json({ success: false, error: `ไม่พบรถเข็น "${x.value}" ในระบบ กรุณาเลือกจากรายการ` });
         }
       }
-      // body.assign_slot: put the trolley into the first free slot of AUTO_SLOT_CS (the trolley number is required): Slot.tro_id + Trolley.cs_id/slot_id/tro_status,
+      // body.assign_slot: put the trolley into the first free slot of AUTO_SLOT_CS (the trolley number is required): Slot.tro_id + Trolley.tro_status,
       // the same columns that moving a trolley to another slot writes (/coldstorage/moveslot). A trolley that already stands in a slot keeps it.
       // body.assign_cs (optional): the room the user chose — only that room is searched; it must be one of AUTO_SLOT_CS.
       //   A trolley that stands in ANOTHER room is moved: it takes a free slot of the chosen room and its old slot is emptied (same as /coldstorage/moveslot).
@@ -1204,8 +1204,9 @@ const sheetEditHandler = (opts = {}) => async (req, res) => {
           const took = await new sql.Request(tx).input("t", sql.VarChar(4), troId).input("cs", sql.Int, pick.cs_id).input("sl", sql.VarChar(50), String(pick.slot_id))
             .query("UPDATE Slot SET tro_id = @t, reserved_at = NULL, status = '/sheet/edit' WHERE cs_id = @cs AND slot_id = @sl AND tro_id IS NULL");
           if (!took.rowsAffected[0]) { await safeRollback(tx); return res.status(409).json({ success: false, error: "ช่องจอดถูกใช้ไปก่อนแล้ว กรุณาลองอีกครั้ง" }); }
-          await new sql.Request(tx).input("t", sql.VarChar(4), troId).input("cs", sql.Int, pick.cs_id).input("sl", sql.VarChar(50), String(pick.slot_id))
-            .query("UPDATE Trolley SET cs_id = @cs, slot_id = @sl, tro_status = 0, rsrv_timestamp = NULL WHERE tro_id = @t");
+          // the room / slot of a trolley live only in table Slot (Trolley has no cs_id / slot_id): mark the trolley in use, as the cold-room check-in does
+          await new sql.Request(tx).input("t", sql.VarChar(4), troId)
+            .query("UPDATE Trolley SET tro_status = 0, rsrv_timestamp = NULL WHERE tro_id = @t");
           if (moving) {
             await new sql.Request(tx).input("t", sql.VarChar(4), troId).input("cs", sql.Int, from.cs_id).input("sl", sql.VarChar(50), String(from.slot_id))
               .query("UPDATE Slot SET tro_id = NULL, status = '/sheet/edit' WHERE cs_id = @cs AND slot_id = @sl AND tro_id = @t");
