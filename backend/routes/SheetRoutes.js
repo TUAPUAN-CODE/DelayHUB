@@ -1170,24 +1170,37 @@ const sheetEditHandler = (opts = {}) => async (req, res) => {
       }
       // body.assign_slot: put the trolley into the first free slot of AUTO_SLOT_CS (the trolley number is required): Slot.tro_id + Trolley.cs_id/slot_id/tro_status,
       // the same columns that moving a trolley to another slot writes (/coldstorage/moveslot). A trolley that already stands in a slot keeps it.
+      // body.assign_cs (optional): the room the user chose — only that room is searched; it must be one of AUTO_SLOT_CS
       let assignedSlot = null;
       if (body.assign_slot === true) {
+        const wantCs = body.assign_cs === undefined || body.assign_cs === null || body.assign_cs === "" ? null : Number(body.assign_cs);
+        if (wantCs !== null && !AUTO_SLOT_CS.includes(wantCs)) {
+          await safeRollback(tx); return res.status(400).json({ success: false, error: "ห้องเย็นที่เลือกจัดช่องอัตโนมัติไม่ได้ กรุณาเลือกจากรายการ" });
+        }
+        const searchCs = wantCs === null ? AUTO_SLOT_CS : [wantCs];
         const tro = (applied.find((x) => x.col === "tro_id") || {}).value ?? mapRow.tro_id;
         if (!tro) { await safeRollback(tx); return res.status(400).json({ success: false, error: "ต้องระบุรถเข็นก่อนจัดช่องเข้าห้องเย็น" }); }
         const troId = String(tro);
         const stands = await new sql.Request(tx).input("t", sql.VarChar(4), troId)
           .query("SELECT TOP 1 cs_id, slot_id FROM Slot WITH (UPDLOCK, HOLDLOCK) WHERE tro_id = @t");
+        if (stands.recordset.length && wantCs !== null && Number(stands.recordset[0].cs_id) !== wantCs) {
+          await safeRollback(tx);
+          return res.status(409).json({ success: false, error: `รถเข็น ${troId} จอดอยู่ห้อง ${stands.recordset[0].cs_id} ช่อง ${stands.recordset[0].slot_id} แล้ว — ใช้เมนูย้ายช่องจอดถ้าต้องการย้ายห้อง` });
+        }
         if (stands.recordset.length) {
           assignedSlot = { cs_id: stands.recordset[0].cs_id, slot_id: stands.recordset[0].slot_id, kept: true };
         } else {
           const pr = new sql.Request(tx);
-          AUTO_SLOT_CS.forEach((c, i) => pr.input(`c${i}`, sql.Int, c));
+          searchCs.forEach((c, i) => pr.input(`c${i}`, sql.Int, c));
           const free = await pr.query(`
             SELECT TOP 1 s.cs_id, s.slot_id
             FROM Slot s WITH (UPDLOCK, HOLDLOCK)
-            WHERE s.cs_id IN (${AUTO_SLOT_CS.map((_, i) => `@c${i}`).join(",")}) AND s.tro_id IS NULL AND s.slot_status = 1
+            WHERE s.cs_id IN (${searchCs.map((_, i) => `@c${i}`).join(",")}) AND s.tro_id IS NULL AND s.slot_status = 1
             ORDER BY CASE WHEN s.cs_id = ${AUTO_SLOT_CS[AUTO_SLOT_CS.length - 1]} THEN 1 ELSE 0 END, s.cs_id, s.slot_id`);
-          if (!free.recordset.length) { await safeRollback(tx); return res.status(409).json({ success: false, error: "ไม่มีช่องว่างในห้องเย็นที่กำหนด" }); }
+          if (!free.recordset.length) {
+            await safeRollback(tx);
+            return res.status(409).json({ success: false, error: wantCs === null ? "ไม่มีช่องว่างในห้องเย็นที่กำหนด" : `ห้อง ${wantCs} ไม่มีช่องว่าง กรุณาเลือกห้องอื่น` });
+          }
           const pick = free.recordset[0];
           const took = await new sql.Request(tx).input("t", sql.VarChar(4), troId).input("cs", sql.Int, pick.cs_id).input("sl", sql.VarChar(50), String(pick.slot_id))
             .query("UPDATE Slot SET tro_id = @t, reserved_at = NULL, status = '/sheet/edit' WHERE cs_id = @cs AND slot_id = @sl AND tro_id IS NULL");
