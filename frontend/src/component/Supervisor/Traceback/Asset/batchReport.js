@@ -65,14 +65,16 @@ export const buildReport = (data, codes = []) => {
 
   const tbRows = list.map((g, i) => {
     const ids = [...g.ids.keys()];
+    const myDocs = [...g.docKeys.keys()].map((k) => docByKey.get(k)).sort((a, b) => a.no.localeCompare(b.no, 'en', { numeric: true }));
     const reports = new Set();
     ids.forEach((id) => (pkgByMapping.get(id) || []).forEach((rid) => reports.add(rid)));
+    // the packaging documents found through the Delay document of the row (shift + line) belong to the row too — the tab "รายงานบรรจุภัณฑ์" and the Excel / PDF already list them
+    myDocs.forEach((d) => (d.report_ids || []).forEach((rid) => reports.add(rid)));
     const wos = new Map();                         // WONo -> basket ranges recorded for the mappings of this row
     ids.forEach((id) => (woByMapping.get(id) || []).forEach((w) => {
       if (!wos.has(w.wo_no)) wos.set(w.wo_no, new Set());
       wos.get(w.wo_no).add(w.basket_from == null ? 'ทั้ง WO' : `B${w.basket_from}${w.basket_to != null && Number(w.basket_to) !== Number(w.basket_from) ? `-${w.basket_to}` : ''}`);
     }));
-    const myDocs = [...g.docKeys.keys()].map((k) => docByKey.get(k)).sort((a, b) => a.no.localeCompare(b.no, 'en', { numeric: true }));
     return {
       no: `TB-${i + 1}`, ...g, mapping_ids: ids,
       weight: Math.round([...g.ids.values()].reduce((a, w) => a + w, 0) * 1000) / 1000,
