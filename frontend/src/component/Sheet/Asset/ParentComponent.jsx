@@ -656,11 +656,12 @@ const ParentComponent = ({ role, view = "work" }) => {
     }));
     packRef.current?.mixRows(materials, materials.reduce((sum, m) => sum + m.weight, 0));
   };
-  // ใส่รถเข็น / แก้ไขแผน / ลบ: ใช้ได้กับแถวที่รอบรรจุเสร็จ (ยังไม่บรรจุ) เท่านั้น
+  // ใส่รถเข็น / แก้ไขแผน / ลบ: ใช้ได้กับแถวที่รอบรรจุเสร็จ (ยังไม่บรรจุ) เท่านั้น — same rule as the tick box (canPack):
+  // the "รอบรรจุเสร็จ" status also covers rows that packStage does not call "ready" (e.g. รอกลับมาเตรียม · ออกห้องเย็น · บรรจุ, no trolley)
   const openBatch = (kind) => {
     const picked = rows.filter((r) => selected.has(r.__key));
     if (!picked.length) return;
-    const notReady = picked.filter((r) => r.__stage !== "ready" || r.sc_pack_date);
+    const notReady = picked.filter((r) => !canPack(r));
     if (notReady.length) { setToast(`มี ${notReady.length} แถวที่ทำรายการนี้ไม่ได้ (ต้องเป็นสถานะรอบรรจุเสร็จ) กรุณาเอาเครื่องหมายถูกออกก่อน`); return; }
     if (kind === "edit" && new Set(picked.map((r) => String(r.mat_id || r.mat))).size > 1) { setToast("แก้ไขแผนการผลิตพร้อมกันได้เฉพาะวัตถุดิบ (Mat) เดียวกัน"); return; }
     setBatch({ kind, rows: picked });
