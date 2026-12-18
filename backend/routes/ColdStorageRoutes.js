@@ -1,6 +1,7 @@
 const { safeRollback } = require("../lib/safeRollback");
 const { recordLineage } = require("../lib/mappingLineage");
 const { COLD_STD_SQL, COLD_TIME_SQL } = require("../lib/coldStandard");
+const { fillQcGeneralRemark } = require("../lib/qcGeneralRemark");
 module.exports = (io) => {
     const express = require("express");
     const { connectToDatabase } = require("../database/db");
@@ -2052,6 +2053,9 @@ ORDER BY
                 return item;
             });
 
+            // QC "หมายเหตุทั่วไป" for the slips (also of copied mappings: lib/qcGeneralRemark.js)
+            await fillQcGeneralRemark(pool, formattedData);
+
             res.json({ success: true, data: formattedData });
         } catch (err) {
             console.error("SQL error", err);
@@ -2206,6 +2210,9 @@ ORDER BY
                 return item;
             });
 
+            // QC "หมายเหตุทั่วไป" for the slips (also of copied mappings: lib/qcGeneralRemark.js)
+            await fillQcGeneralRemark(pool, formattedData);
+
             res.json({ success: true, data: formattedData });
         } catch (err) {
             console.error("SQL error", err);
@@ -2263,6 +2270,9 @@ ORDER BY
                 return item;
             });
 
+
+            // QC "หมายเหตุทั่วไป" for the slips (also of copied mappings: lib/qcGeneralRemark.js)
+            await fillQcGeneralRemark(pool, formattedData);
 
             res.json({ success: true, data: formattedData });
         } catch (err) {
