@@ -1912,7 +1912,7 @@ WHERE
     COALESCE(b.batch_after, rmf.batch) AS batch,
     rmm.mix_code,
     rm.mat,
-    m.mat_2x,
+    COALESCE(m.mat_2x, rm.mat) AS mat_2x,
     rm.mat_name,
     CONCAT(p.doc_no, ' (', rmm.rmm_line_name, ')') AS production,
 
@@ -2032,7 +2032,7 @@ ON rmm.qc_id = q.qc_id
 LEFT JOIN WorkAreas mwa
 ON q.WorkAreaCode = mwa.WorkAreaCode
 
-JOIN Mat m
+LEFT JOIN Mat m -- LEFT: a mapping without a Mat row (e.g. put in a trolley from the packaging Sheet) must still be exportable
 ON rmm.mapping_id = m.mapping_id
 
 WHERE
