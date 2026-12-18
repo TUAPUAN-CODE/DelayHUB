@@ -4181,18 +4181,26 @@ module.exports = (io) => {
   router.get("/pack/Trolley/:line_id", async (req, res) => {
     try {
       const { line_id } = req.params;
+      // ?for=checkin (packaging Sheet "ใส่รถเข็น", dest รอCheckin): only trolleys that are empty or whose every material is still
+      // dest รอCheckin; a trolley whose material went on (checked in, moved, used) is left out. The old pages (no param) are unchanged.
+      const forCheckin = req.query.for === "checkin";
       const pool = await connectToDatabase();
       const packtrolley = await pool
         .request()
         .input("line_id", sql.VarChar, line_id)
         .query(`
-                SELECT
+                SELECT ${forCheckin ? "DISTINCT" : ""}
                    ptl.tro_id
                 FROM
                     PackTrolley ptl
                 WHERE 
                     ptl.pack_tro_status = '0' 
                     AND ptl.line_tro = @line_id
+                    ${forCheckin ? `AND NOT EXISTS (
+                        SELECT 1 FROM TrolleyRMMapping rmm WITH (NOLOCK)
+                        WHERE rmm.tro_id = ptl.tro_id
+                          AND LTRIM(RTRIM(ISNULL(rmm.dest, N''))) <> N'รอCheckin'
+                    )` : ""}
             `);
 
       res.json({ success: true, data: packtrolley.recordset });
@@ -4445,6 +4453,22 @@ module.exports = (io) => {
     try {
       await transaction.begin();
 
+      // dest รอCheckin: the trolley may only hold materials that are still waiting for check-in (empty is fine);
+      // a trolley whose material is already somewhere else (checked in, moved, used) can't take more
+      if (dest === "รอCheckin") {
+        const busy = await transaction.request()
+          .input("tro_id", sql.VarChar, toVarChar(tro_id))
+          .query(`
+          SELECT TOP (1) LTRIM(RTRIM(ISNULL(dest, N''))) AS dest
+          FROM TrolleyRMMapping WITH (UPDLOCK)
+          WHERE tro_id = @tro_id AND LTRIM(RTRIM(ISNULL(dest, N''))) <> N'รอCheckin'
+        `);
+        if (busy.recordset.length > 0) {
+          await safeRollback(transaction);
+          return res.status(400).json({ success: false, error: `รถเข็น ${toVarChar(tro_id)} มีวัตถุดิบที่ไม่ใช่รอCheckin อยู่ ใส่เพิ่มไม่ได้` });
+        }
+      }
+
 
       let batch_id = null;
 
@@ -4588,7 +4612,7 @@ module.exports = (io) => {
       // insert mapping ใหม่
       // ===============================
       const insertMapping = await transaction.request()
-        .input("tro_id", sql.VarChar(4), toVarChar(tro_id))
+        .input("tro_id", sql.VarChar, toVarChar(tro_id))
         .input("rmfp_id", sql.Int, rmfpID)
         .input("batch_id", sql.Int, batch_id)
         .input("weight_RM", sql.Float, weight_per_tro)

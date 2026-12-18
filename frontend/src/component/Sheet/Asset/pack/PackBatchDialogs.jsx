@@ -115,7 +115,7 @@ export const BatchCartDialog = ({ rows, weights, onClose, onDone }) => {
     try {
       const line = localStorage.getItem("line_id");
       if (!line) return;
-      const res = await axios.get(`${API_URL}/api/pack/Trolley/${line}`);
+      const res = await axios.get(`${API_URL}/api/pack/Trolley/${line}`, { params: { for: "checkin" } }) // only trolleys still waiting for check-in (or empty);
       setTrolleys(res.data.success ? res.data.data : []);
     } catch (err) {
       console.error("[BatchCartDialog] fetch trolleys:", err);
