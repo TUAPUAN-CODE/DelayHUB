@@ -4660,6 +4660,27 @@ module.exports = (io) => {
 
 
       // ===============================
+      // copy Mat (mat, mat_2x) ไปที่ mapping ใหม่ — หน้าส่งออกห้องเย็น / delay tracking / รายงานบรรจุ JOIN Mat:
+      // ไม่มีแถว Mat = รถเข็นไม่ขึ้นในรายการส่งออก ("ไม่พบรถเข็น ... ในรายการส่งออก")
+      // mapping เดิมไม่มี Mat → ใช้ mat ของแผนผลิต (ProdRawMat) เหมือนตอนสร้างรายการ
+      // ===============================
+      await transaction.request()
+        .input("new_mapping_id", sql.Int, newMappingId)
+        .input("mapping_id", sql.Int, mapping_id)
+        .input("tro_production_id", sql.Int, data.tro_production_id)
+        .query(`
+        INSERT INTO Mat (mapping_id, mat, mat_2x)
+        SELECT @new_mapping_id, src.mat, src.mat_2x
+        FROM (SELECT TOP (1) m.mat, m.mat_2x FROM Mat m WHERE m.mapping_id = @mapping_id) src;
+
+        IF @@ROWCOUNT = 0
+          INSERT INTO Mat (mapping_id, mat, mat_2x)
+          SELECT TOP (1) @new_mapping_id, pr.mat, pr.mat
+          FROM ProdRawMat pr
+          WHERE pr.prod_rm_id = @tro_production_id;
+      `);
+
+      // ===============================
       // update history → mapping ใหม่
       // ===============================
       await transaction.request()
