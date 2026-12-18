@@ -73,13 +73,17 @@ const DONE_DATE_SQL = `COALESCE(${DONE_DATE_COLS.map((c) => `h.${c}`).join(", ")
 // Done table by dates: the mappings that have a History time inside the range, found first by the date columns themselves.
 // Without it SQL Server worked out the latest History row of EVERY finished mapping ever (they only grow) before it could compare the dates.
 // It never drops a row the full condition keeps: a row whose DONE_DATE_SQL is in the range has that same History column in the range.
-const DONE_RANGE_SQL = `rmm.mapping_id IN (
+// lo / hi = the bounds of the range in SQL: whole days (@date_from .. @date_to) or, with opts.window, exact times (@dt_from .. @dt_to, "today 06:00 → tomorrow 06:00")
+const DAY_BOUNDS = { lo: "@date_from", hi: "DATEADD(DAY, 1, @date_to)" };
+const WINDOW_BOUNDS = { lo: "CONVERT(DATETIME, @dt_from, 120)", hi: "CONVERT(DATETIME, @dt_to, 120)" };
+const doneRangeSql = ({ lo, hi }) => `rmm.mapping_id IN (
               SELECT hd.mapping_id FROM History hd WITH (NOLOCK)
-              WHERE ${DONE_DATE_COLS.map((c) => `(hd.${c} >= @date_from AND hd.${c} < DATEADD(DAY, 1, @date_to))`).join("\n                 OR ")}
+              WHERE ${DONE_DATE_COLS.map((c) => `(hd.${c} >= ${lo} AND hd.${c} < ${hi})`).join("\n                 OR ")}
           )`;
 
-/** opts.dated (scope "done"): the request has a date range (no text) */
+/** opts.dated (scope "done"): the request has a date range (no text) · opts.window (scope "done"): the range is @dt_from .. @dt_to ('yyyy-MM-dd HH:mm:ss' text, end not included) instead of whole days */
 const buildMappingQuery = (scope = "open", opts = {}) => {
+  const bounds = opts.window ? WINDOW_BOUNDS : DAY_BOUNDS;
   const whereSql = scope === "one" ? "WHERE rmm.mapping_id = @one_id" : scope === "ids" ? "WHERE rmm.mapping_id IN (SELECT TRY_CAST(value AS INT) FROM STRING_SPLIT(@ids, N','))" : `WHERE
         -- rows deleted by the clear / QC-delete / room-delete buttons keep a marker in stay_place / dest ("...ลบจาก...", "ห้องเย็นลบ", "ลบวัตถุดิบโดยSupQC") — not shown
         -- COLLATE Thai_100_BIN2: a LIKE '%..%' under the database collation (Thai_100_CI_AI) calls the OS string compare for every row (~10 s per column on 5e5 rows, and it is not counted as CPU); the marker is a fixed text written by the app, so a binary compare is exact and ~100x faster
@@ -116,8 +120,8 @@ const buildMappingQuery = (scope = "open", opts = {}) => {
         AND ${scope === "done" ? `
             ${DONE_SQL}
             -- dates: optional (NULL = no date filter). A text search ignores the dates (the server sends NULL dates with a text)
-            AND (@date_from IS NULL OR (${DONE_DATE_SQL} >= @date_from AND ${DONE_DATE_SQL} < DATEADD(DAY, 1, @date_to)))${opts.dated ? `
-            AND ${DONE_RANGE_SQL}` : ""}
+            AND (${opts.window ? "@dt_from" : "@date_from"} IS NULL OR (${DONE_DATE_SQL} >= ${bounds.lo} AND ${DONE_DATE_SQL} < ${bounds.hi}))${opts.dated || opts.window ? `
+            AND ${doneRangeSql(bounds)}` : ""}
             -- text search: any of the data columns of the table (same columns as the Sheet's settings)
             AND (@q = N'' OR (
                 rm.mat_name LIKE @q_like OR rm.mat LIKE @q_like OR rmg.rm_group_name LIKE @q_like
@@ -467,18 +471,36 @@ router.get("/sheet/rows", async (req, res) => {
 
 // Done table: finished rows are NOT loaded with the work table. The user picks the date range (+ optional text) first, then the rows are read from the database.
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// "ดูเฉพาะวันนี้" (switch of each account on the Done page, ?today=1): the working day of the factory = 06:00 → 06:00 of the next day, Bangkok time (UTC+7, no DST).
+// Worked out here from the server clock, not from the tablet's clock (a tablet with a wrong date must not show another day).
+const BKK_OFFSET_MS = 7 * 3600000;
+const DAY_START_HOUR = 6;
+const todayWindow = (nowMs = Date.now()) => {
+  const t = new Date(nowMs + BKK_OFFSET_MS); // UTC fields of t = the wall clock in Bangkok
+  if (t.getUTCHours() < DAY_START_HOUR) t.setUTCDate(t.getUTCDate() - 1); // before 06:00 = still the working day that began yesterday
+  const day = t.toISOString().slice(0, 10);
+  const next = new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  const hh = String(DAY_START_HOUR).padStart(2, "0");
+  return { day, from: `${day} ${hh}:00:00`, to: `${next} ${hh}:00:00` };
+};
+
 router.get("/sheet/done", async (req, res) => {
   try {
     const ymd = (d) => d.toISOString().slice(0, 10);
     const q = String(req.query.q || "").trim().slice(0, 100);
+    // ?today=1: only today's working day (06:00 → 06:00), the dates of the request are ignored and a text search stays inside today
+    const today = String(req.query.today) === "1" ? todayWindow() : null;
     // no text: the chosen date range (default: the last 7 days). A text search ignores the dates and looks in all finished rows
     const hasDates = DATE_RE.test(req.query.date_from || "") && DATE_RE.test(req.query.date_to || "");
-    const dateTo = hasDates ? req.query.date_to : ymd(new Date());
-    const dateFrom = hasDates ? req.query.date_from : ymd(new Date(Date.now() - 7 * 86400000));
+    const dateTo = today ? today.day : hasDates ? req.query.date_to : ymd(new Date());
+    const dateFrom = today ? today.day : hasDates ? req.query.date_from : ymd(new Date(Date.now() - 7 * 86400000));
     if (dateFrom > dateTo) {
       return res.status(400).json({ success: false, error: "วันที่เริ่มต้องไม่เกินวันที่สิ้นสุด" });
     }
-    const useDates = !q;
+    const useDates = !q || !!today;
+    const queryOpts = today ? { window: true } : { dated: useDates };
+    const todayInfo = today ? { today: true, window_from: today.from, window_to: today.to } : { today: false };
     // limit=0 (or "all") = "ทั้งหมด": no cut at all (TOP of the biggest int) — the user asked for every row of the range / search
     const wantAll = String(req.query.limit) === "0" || String(req.query.limit).toLowerCase() === "all";
     const mlimit = wantAll ? 2147483647 : Math.min(Math.max(parseInt(req.query.limit, 10) || 2000, 100), 20000);
@@ -492,6 +514,8 @@ router.get("/sheet/done", async (req, res) => {
       .input("mlimit", sql.Int, mlimit)
       .input("date_from", sql.Date, useDates ? dateFrom : null)
       .input("date_to", sql.Date, useDates ? dateTo : null)
+      .input("dt_from", sql.VarChar(19), today ? today.from : null)
+      .input("dt_to", sql.VarChar(19), today ? today.to : null)
       .input("q", sql.NVarChar(100), q)
       .input("q_like", sql.NVarChar(110), `%${q.replace(/[\[%_]/g, (c) => `[${c}]`)}%`);
 
@@ -516,16 +540,17 @@ router.get("/sheet/done", async (req, res) => {
       });
       request.on("done", () => {
         finished = true;
-        res.end(`],"limit":0,"capped":false,"date_from":${JSON.stringify(useDates ? dateFrom : null)},"date_to":${JSON.stringify(useDates ? dateTo : null)},"searched_all_dates":${!useDates}}`);
+        const tail = JSON.stringify({ limit: 0, capped: false, date_from: useDates ? dateFrom : null, date_to: useDates ? dateTo : null, searched_all_dates: !useDates, ...todayInfo });
+        res.end(`],${tail.slice(1)}`);
       });
       res.on("close", () => { if (!finished) { finished = true; try { request.cancel(); } catch (_) { /* the query is already gone */ } } }); // the user left / reloaded: stop reading
-      request.query(buildMappingQuery("done", { dated: useDates }));
+      request.query(buildMappingQuery("done", queryOpts));
       return;
     }
 
-    const result = await timed("done", () => bindDone(pool.request()).query(buildMappingQuery("done", { dated: useDates })));
+    const result = await timed("done", () => bindDone(pool.request()).query(buildMappingQuery("done", queryOpts)));
 
-    res.json({ success: true, mappings: result.recordset, limit: mlimit, capped: result.recordset.length >= mlimit, date_from: useDates ? dateFrom : null, date_to: useDates ? dateTo : null, searched_all_dates: !useDates });
+    res.json({ success: true, mappings: result.recordset, limit: mlimit, capped: result.recordset.length >= mlimit, date_from: useDates ? dateFrom : null, date_to: useDates ? dateTo : null, searched_all_dates: !useDates, ...todayInfo });
   } catch (err) {
     console.error("[Route /sheet/done] Error:", err);
     res.status(500).json({ success: false, error: err.message });
@@ -1833,7 +1858,7 @@ router.get("/sheet/rows-by-ids", async (req, res) => {
   }
 });
 
-router.__queries = { buildMappingQuery, buildHuQuery, buildPlanQuery, buildMixedQuery };
+router.__queries = { buildMappingQuery, buildHuQuery, buildPlanQuery, buildMixedQuery, todayWindow };
 
 // ── ส่งแจ้งเตือน LINE ทันที (หน้า Supervisor): คำสั่งฝากไว้ใน Redis ให้ตัวส่งแจ้งเตือน (delay-alert-worker, PM2) ซึ่งเป็นคนละ process ตรวจแล้วส่งเลยไม่รอรอบ 1 ชม.
 //   POST /sheet/delay-alert/send-now → { success, id } · GET /sheet/delay-alert/status?id= → { success, state: "pending" | "done", result }
