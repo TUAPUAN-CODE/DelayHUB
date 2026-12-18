@@ -4420,8 +4420,16 @@ module.exports = (io) => {
   //   }
   // });
 
+  // dest of the new trolley row: "รถเข็นรอจัดส่ง" (default, the old Pack pages) or "รอCheckin" (Sheet page "ใส่รถเข็น":
+  // the trolley goes straight to the cold room, which checks it in — PUT /api/cold/checkin/update/Trolley accepts "รอCheckin")
+  const TROLLEY_MAPPING_DESTS = ["รถเข็นรอจัดส่ง", "รอCheckin"];
+
   router.put("/pack/matmanage/Add/rm/TrolleyMapping", async (req, res) => {
     const { tro_id, rmfpID, mapping_id, weight_per_tro, ntray, batch_after } = req.body;
+    const dest = req.body.dest === undefined || req.body.dest === null || req.body.dest === "" ? "รถเข็นรอจัดส่ง" : String(req.body.dest).trim();
+    if (!TROLLEY_MAPPING_DESTS.includes(dest)) {
+      return res.status(400).json({ success: false, error: `ปลายทางไม่ถูกต้อง: ${dest}` });
+    }
 
 
     debugLog("body :", req.body);
@@ -4588,7 +4596,7 @@ module.exports = (io) => {
         .input("rm_status", sql.VarChar(25), "QcCheck")
         .input("allocation_date", sql.DateTime, currentDate)
         .input("status", sql.VarChar(25), "active")
-        .input("dest", sql.VarChar(25), "รถเข็นรอจัดส่ง")
+        .input("dest", sql.VarChar(25), dest)
         .input("stay_place", sql.VarChar(25), "บรรจุ")
         .input("created_by", sql.VarChar(50), toVarChar(req.user?.username || "system2095"))
         .input("tro_production_id", sql.Int, data.tro_production_id)

@@ -141,6 +141,8 @@ export const BatchCartDialog = ({ rows, weights, onClose, onDone }) => {
     weight_per_tro: form[r.mapping_id].weight,
     ntray: form[r.mapping_id].ntray,
     batch_after: batchOf(r),
+    // the trolley goes straight to the cold room: it waits there for "รับเข้า" (Check in), it is not kept in packing as "รถเข็นรอจัดส่ง"
+    dest: "รอCheckin",
   }));
 
   return (
