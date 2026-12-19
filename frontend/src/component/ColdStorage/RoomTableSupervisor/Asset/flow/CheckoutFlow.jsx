@@ -252,6 +252,7 @@ const groupTrolley = (items) => {
           machine_MD: item.machine_MD,
           sq_acceptance: item.sq_acceptance,
           defect_acceptance: item.defect_acceptance,
+          general_remark: item.general_remark, // QC "หมายเหตุทั่วไป" (printed on the slip)
           rawMatType: item.rawMatType,
           mix_time: item.mix_time,
           mixed_date: item.mixed_date,

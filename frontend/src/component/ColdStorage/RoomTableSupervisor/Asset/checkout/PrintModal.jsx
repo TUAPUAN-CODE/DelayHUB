@@ -1335,6 +1335,21 @@ const MaterialItem = ({
                         </span>
                     )}
                 </Box>
+                {/* QC "หมายเหตุทั่วไป" (QC check dialog of /qualitycontrol/Sheet): only when QC typed one */}
+                {item.general_remark && String(item.general_remark).trim() && (
+                    <Box sx={{
+                        mb: 0.5,
+                        fontSize: fontSizes.value.screen,
+                        wordBreak: 'break-word',
+                        whiteSpace: 'pre-line',
+                        '@media print': {
+                            marginBottom: '1px',
+                            fontSize: fontSizes.value.print,
+                        },
+                    }}>
+                        <span style={{ color: '#666' }}>หมายเหตุทั่วไป (QC):</span> {String(item.general_remark).trim()}
+                    </Box>
+                )}
 
                 {(item.qccheck_cold || item.receiver_qc_cold || item.approver) && (
                     <>

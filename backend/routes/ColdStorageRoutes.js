@@ -1,6 +1,7 @@
 const { safeRollback } = require("../lib/safeRollback");
 const { recordLineage } = require("../lib/mappingLineage");
 const { COLD_STD_SQL, COLD_TIME_SQL } = require("../lib/coldStandard");
+const { fillQcGeneralRemark } = require("../lib/qcGeneralRemark");
 module.exports = (io) => {
     const express = require("express");
     const { connectToDatabase } = require("../database/db");
@@ -1912,7 +1913,7 @@ WHERE
     COALESCE(b.batch_after, rmf.batch) AS batch,
     rmm.mix_code,
     rm.mat,
-    m.mat_2x,
+    COALESCE(m.mat_2x, rm.mat) AS mat_2x,
     rm.mat_name,
     CONCAT(p.doc_no, ' (', rmm.rmm_line_name, ')') AS production,
 
@@ -2032,7 +2033,7 @@ ON rmm.qc_id = q.qc_id
 LEFT JOIN WorkAreas mwa
 ON q.WorkAreaCode = mwa.WorkAreaCode
 
-JOIN Mat m
+LEFT JOIN Mat m -- LEFT: a mapping without a Mat row (e.g. put in a trolley from the packaging Sheet) must still be exportable
 ON rmm.mapping_id = m.mapping_id
 
 WHERE
@@ -2051,6 +2052,9 @@ ORDER BY
                 debugLog("item:", item);
                 return item;
             });
+
+            // QC "หมายเหตุทั่วไป" for the slips (also of copied mappings: lib/qcGeneralRemark.js)
+            await fillQcGeneralRemark(pool, formattedData);
 
             res.json({ success: true, data: formattedData });
         } catch (err) {
@@ -2206,6 +2210,9 @@ ORDER BY
                 return item;
             });
 
+            // QC "หมายเหตุทั่วไป" for the slips (also of copied mappings: lib/qcGeneralRemark.js)
+            await fillQcGeneralRemark(pool, formattedData);
+
             res.json({ success: true, data: formattedData });
         } catch (err) {
             console.error("SQL error", err);
@@ -2263,6 +2270,9 @@ ORDER BY
                 return item;
             });
 
+
+            // QC "หมายเหตุทั่วไป" for the slips (also of copied mappings: lib/qcGeneralRemark.js)
+            await fillQcGeneralRemark(pool, formattedData);
 
             res.json({ success: true, data: formattedData });
         } catch (err) {
