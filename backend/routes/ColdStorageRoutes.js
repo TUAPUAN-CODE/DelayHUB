@@ -2,6 +2,7 @@ const { safeRollback } = require("../lib/safeRollback");
 const { recordLineage } = require("../lib/mappingLineage");
 const { COLD_STD_SQL, COLD_TIME_SQL } = require("../lib/coldStandard");
 const { fillQcGeneralRemark } = require("../lib/qcGeneralRemark");
+const { isLargeRoom, isNoDcsRoom, coldTimeAfterMove } = require("../lib/noDcsRooms");
 module.exports = (io) => {
     const express = require("express");
     const { connectToDatabase } = require("../database/db");
@@ -2661,6 +2662,16 @@ ORDER BY
             await transaction.begin();
 
             try {
+                // ── ห้องที่รถเข็นจอดอยู่ (อ่านจาก tro_id ก่อนเคลียร์ช่อง: ชื่อช่องซ้ำกันได้ในหลายห้อง) ──
+                const slotResult = await new sql.Request(transaction)
+                    .input("tro_id", sql.VarChar, tro_id)
+                    .query(`SELECT cs_id FROM Slot WHERE tro_id = @tro_id`);
+
+                const cs_id = slotResult.recordset[0]?.cs_id ?? null;
+
+                // ห้องไม่คำนวณ DCS (lib/noDcsRooms.js) → ไม่ update cold_time
+                const isColdStorageNoUpdate = cs_id != null && isNoDcsRoom(cs_id);
+
                 // 1. อัปเดต Slot
                 const updateSlotResult = await new sql.Request(transaction)
                     .input("tro_id", sql.VarChar, tro_id)
@@ -2669,17 +2680,6 @@ ORDER BY
                 if (updateSlotResult.rowsAffected[0] === 0) {
                     throw new Error(`Slot update failed for slot_id ${slot_id}`);
                 }
-
-                // ── ดึง cs_id จาก Slot โดยใช้ slot_id ที่รับมา ──────────────────
-                const CS_IDS_NO_COLD_TIME = [10, 14, 21, 25, 26, 37, 38];
-
-                const slotResult = await new sql.Request(transaction)
-                    .input("slot_id", sql.VarChar, slot_id)
-                    .query(`SELECT cs_id FROM Slot WHERE slot_id = @slot_id`);
-
-                const cs_id = slotResult.recordset[0]?.cs_id ?? null;
-
-                const isColdStorageNoUpdate = cs_id != null && CS_IDS_NO_COLD_TIME.includes(cs_id);
 
                 debugLog(`ℹ️ slot_id=${slot_id} → cs_id=${cs_id} → skipColdTime=${isColdStorageNoUpdate}`);
 
@@ -4770,7 +4770,8 @@ ORDER BY rmm.mapping_id DESC
     //   and does not save it for the rooms without DCS (cs_id 10,14,21,25,26,37,38), so those never count as late
     // - in_late_items = raw materials that came in that day and are delayed: cold_time < 0 (left late), or still parked (this stay = their
     //   latest entry) in a large room with DCS and red by the same rule as the LargeRooms table (RoomMonitor/Asset/csDelay.js):
-    //   cold = COALESCE(cold_time, group cold) <= 0, or the time in the room > cold, or >= the group standard (120 min when the group has none).
+    //   cold = COALESCE(cold_time, group cold) <= 0, or the time in the room > cold, or >= the group standard (120 min when the group has none)
+    //   and the cold time used up >= the standard too (a move from a room without DCS adds that time to cold_time: lib/noDcsRooms.js).
     //   Hours are H.MM: 1.30 = 1 h 30 min
     router.get("/coldstorages/stock/fetchHistory", async (req, res) => {
         try {
@@ -4826,7 +4827,8 @@ CROSS APPLY (SELECT
 CROSS APPLY (SELECT CASE
     WHEN rmm.cold_time < 0 THEN 1
     WHEN ev.kind = 'in' AND ev.at = ev.last_in AND s.cs_id IS NOT NULL AND s.cs_id NOT IN (10, 14, 21, 25, 26, 37, 38)
-         AND (c.ct <= 0 OR c.elapsed > FLOOR(c.ct) * 60 + (c.ct - FLOOR(c.ct)) * 100 OR c.elapsed >= c.std_min) THEN 1
+         AND (c.ct <= 0 OR c.elapsed > FLOOR(c.ct) * 60 + (c.ct - FLOOR(c.ct)) * 100
+              OR (c.elapsed >= c.std_min AND c.elapsed >= FLOOR(c.ct) * 60 + (c.ct - FLOOR(c.ct)) * 100)) THEN 1
     ELSE 0 END AS is_late
 ) z
 GROUP BY ev.d, ev.kind
@@ -7711,6 +7713,41 @@ ORDER BY rmm.mapping_id DESC
                 .input("old_slot_id", sql.VarChar(50), String(oldSlot.slot_id))
                 .query("UPDATE Slot SET tro_id = NULL, status = 'moveroom' WHERE cs_id = @old_cs_id AND slot_id = @old_slot_id AND tro_id = @tro_id");
 
+            // Delay cold: a move between a room with DCS and one without (lib/noDcsRooms.js) carries the time on in cold_time
+            // (only the materials whose check-out saves cold_time: not mixed (mix_time) and not rework (rework_time))
+            let coldTimeAdjusted = 0;
+            if (isLargeRoom(oldSlot.cs_id) && isLargeRoom(csId) && isNoDcsRoom(oldSlot.cs_id) !== isNoDcsRoom(csId)) {
+                const mats = await transaction.request()
+                    .input("tro_id", sql.VarChar(4), String(tro_id))
+                    .query(`
+                        SELECT rmm.mapping_id,
+                               COALESCE(rmm.cold_time, rmg.cold) AS cold_eff,
+                               DATEDIFF(SECOND, lc.last_in, GETDATE()) / 60.0 AS elapsed_min
+                        FROM TrolleyRMMapping rmm WITH (UPDLOCK, ROWLOCK)
+                        JOIN RMForProd rmf ON rmm.rmfp_id = rmf.rmfp_id
+                        JOIN RawMatGroup rmg ON rmf.rm_group_id = rmg.rm_group_id
+                        CROSS APPLY (
+                            SELECT MAX(x.d) AS last_in
+                            FROM History h
+                            CROSS APPLY (VALUES (h.cs_come_cold_date), (h.cs_come_cold_date_two), (h.cs_come_cold_date_three),
+                                (h.cs_come_cold_date_four), (h.cs_come_cold_date_five), (h.cs_come_cold_date_six),
+                                (h.cs_come_cold_date_seven), (h.cs_come_cold_date_eight), (h.cs_come_cold_date_nine),
+                                (h.cs_come_cold_date_ten)) x(d)
+                            WHERE h.mapping_id = rmm.mapping_id
+                        ) lc
+                        WHERE rmm.tro_id = @tro_id AND rmm.mix_time IS NULL AND rmm.rework_time IS NULL AND lc.last_in IS NOT NULL
+                    `);
+                for (const m of mats.recordset) {
+                    const next = coldTimeAfterMove(oldSlot.cs_id, csId, m.cold_eff, m.elapsed_min);
+                    if (next === null) continue;
+                    await transaction.request()
+                        .input("mapping_id", sql.Int, m.mapping_id)
+                        .input("cold_time", sql.Float, next)
+                        .query("UPDATE TrolleyRMMapping SET cold_time = @cold_time WHERE mapping_id = @mapping_id");
+                    coldTimeAdjusted += 1;
+                }
+            }
+
             await transaction.commit();
 
             io.emit("slotUpdated", { slot_id: String(oldSlot.slot_id), cs_id: oldSlot.cs_id });
@@ -7720,6 +7757,7 @@ ORDER BY rmm.mapping_id DESC
                 message: "ย้ายห้องเย็นสำเร็จ",
                 from: { cs_id: oldSlot.cs_id, slot_id: oldSlot.slot_id },
                 to: { cs_id: csId, slot_id: String(slot_id) },
+                cold_time_adjusted: coldTimeAdjusted,
             });
         } catch (err) {
             if (transaction) { try { await safeRollback(transaction); } catch (_) { /* already rolled back */ } }
