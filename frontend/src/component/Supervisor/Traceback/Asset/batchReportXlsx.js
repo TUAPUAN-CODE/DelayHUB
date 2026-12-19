@@ -2,7 +2,7 @@
 //   · "หน้าหลัก"          ตารางหลัก (ชื่อ / คอลัมน์ตามการตั้งค่า) — ช่อง "รายงาน Delay" / "รายงานบรรจุภัณฑ์" คลิกแล้วไปที่ Sheet นั้น (แถวของวัตถุดิบนั้นเลย)
 //   · "D1 11-12 NS Cup1"  เอกสาร Delay ฟอร์ม F3PFPV04 ของกะนั้นทั้งเอกสาร (เปิดไฟล์ต้นแบบแล้วเติมค่า เหมือนปุ่ม Export Excel หน้า Done) — เกิน 17 แถวขึ้นหน้าใหม่ "… p2"
 //   · "PKG 77 Can D"       เอกสารใช้บรรจุภัณฑ์เต็มฉบับ ฟอร์ม F3QCSM21 (คอลัมน์ / แถวเหมือน PDF ของหน้า UsePKG) — 1 เอกสาร 1 Sheet
-//   · "ตาราง Delay (2)" "ตาราง Delay"  ตารางมาตรฐานเวลาของฟอร์ม F3PFPV04 (อยู่ในไฟล์ต้นแบบ)
+//   (ชีต "ตาราง Delay (2)" / "ตาราง Delay" ของไฟล์ต้นแบบ ไม่อยู่ในไฟล์ส่งออก — ตัดออกทุกครั้ง)
 // ไฟล์ .xlsx สร้างด้วยการแก้ XML ของไฟล์ต้นแบบโดยตรง (เหมือน Pack/ReportRawmatNotEditTIME/Asset/delayReportExcel.js) — Sheet ฟอร์มจึงมีเส้น / โลโก้ / หน้ากระดาษครบ
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import templateUrl from '../../../../assets/templates/F3PFPV04.xlsx?url';
@@ -67,7 +67,7 @@ const addPlainStyles = (stylesXml) => {
 
 /* ═══ a plain sheet (main table / packaging form) ════════════════════════ */
 /** rows[r][c] = null | text | number | { v, s, link: { sheet, ref } } · merges = ['A1:C1'] · cols = widths */
-const plainSheet = ({ rows, cols, merges = [], filter = '', freeze = 0, defaultStyle = 0 }) => {
+const plainSheet = ({ rows, cols, merges = [], filter = '', freeze = 0, defaultStyle = 0, formView = false }) => {
   const sheetRows = rows.map((row, r) => {
     const cells = (row || []).map((cell, c) => {
       if (cell === null || cell === undefined) return '';
@@ -87,7 +87,7 @@ const plainSheet = ({ rows, cols, merges = [], filter = '', freeze = 0, defaultS
   }));
   const pane = freeze ? `<pane ySplit="${freeze}" topLeftCell="A${freeze + 1}" activePane="bottomLeft" state="frozen"/>` : '';
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${NS}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sheetRows}</sheetData>${filter ? `<autoFilter ref="${filter}"/>` : ''}${merges.length ? `<mergeCells count="${merges.length}">${merges.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : ''}${links.length ? `<hyperlinks>${links.join('')}</hyperlinks>` : ''}<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/></worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${NS}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView ${formView ? 'showGridLines="0" view="pageBreakPreview" zoomScale="85" zoomScaleNormal="100" zoomScaleSheetLayoutView="85" ' : ''}workbookViewId="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sheetRows}</sheetData>${filter ? `<autoFilter ref="${filter}"/>` : ''}${merges.length ? `<mergeCells count="${merges.length}">${merges.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : ''}${links.length ? `<hyperlinks>${links.join('')}</hyperlinks>` : ''}<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/></worksheet>`;
 };
 const widthOf = (header, body, min = 8, max = 40) => header.map((h, i) => {
   const w = Math.max(String(h ?? '').length, ...body.slice(0, 400).map((r) => String(r[i] && typeof r[i] === 'object' ? r[i].v : r[i] ?? '').length));
@@ -111,10 +111,6 @@ const BACK_TEXT = '← กลับหน้าหลัก';
 const BACK_LINK = `<hyperlinks><hyperlink ref="REF" location="'${MAIN_SHEET}'!A1" display="${BACK_TEXT}"/></hyperlinks>`;
 /** a form page: the link goes in Z4 (the free, styled cell next to "Plant:" of the header line) */
 const backLinkOnForm = (xml) => setCell(xml, 'Z4', BACK_TEXT).replace('<printOptions', `${BACK_LINK.replace('REF', 'Z4')}<printOptions`);
-/** the reference tables of the form (rows start at 7): a new row 1 with the link in A1 */
-const backLinkOnTable = (xml, style) => xml
-  .replace('<sheetData>', `<sheetData><row r="1"><c r="A1" s="${style}" t="inlineStr"><is><t>${BACK_TEXT}</t></is></c></row>`)
-  .replace('<pageMargins', `${BACK_LINK.replace('REF', 'A1')}<pageMargins`);
 
 /* ═══ the workbook ═══════════════════════════════════════════════════════ */
 /**
@@ -146,10 +142,9 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
   // the template's own pages are rebuilt below (one per document page); its empty "Sheet3" is not part of the form
   dropPart('xl/worksheets/sheet1.xml'); delete files['xl/worksheets/_rels/sheet1.xml.rels']; dropPart('xl/drawings/drawing1.xml'); delete files['xl/drawings/_rels/drawing1.xml.rels'];
   dropPart('xl/worksheets/sheet4.xml'); dropRel('rId1'); dropRel('rId4');
-  if (!parts.delay) {   // the standard-time tables belong to the Delay form
-    dropPart('xl/worksheets/sheet2.xml'); delete files['xl/worksheets/_rels/sheet2.xml.rels']; dropPart('xl/drawings/drawing2.xml'); delete files['xl/drawings/_rels/drawing2.xml.rels'];
-    dropPart('xl/worksheets/sheet3.xml'); dropRel('rId2'); dropRel('rId3');
-  }
+  // the standard-time tables of the template ("ตาราง Delay (2)" / "ตาราง Delay") are not part of the export: the form pages have no formula or validation that points to them
+  dropPart('xl/worksheets/sheet2.xml'); delete files['xl/worksheets/_rels/sheet2.xml.rels']; dropPart('xl/drawings/drawing2.xml'); delete files['xl/drawings/_rels/drawing2.xml.rels'];
+  dropPart('xl/worksheets/sheet3.xml'); dropRel('rId2'); dropRel('rId3');
 
   const makeName = nameMaker();
   const sheets = [];        // { name, rid, printArea }
@@ -341,28 +336,23 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
         [],
         sigName, sigLine, sigLabel,
       ];
+      // like the Delay form pages: Excel's page-break preview paints the print area white and everything outside it grey
       addSheet(name, plainSheet({
+        formView: true,
         rows: rowsOut,
         cols: f.pdfHeaders.map((h) => (/วันที่|เวลา/.test(h) ? 19 : /หมายเหตุ/.test(h) ? 22 : /Material|Batch|Lot/.test(h) ? 15 : 11)),
         merges: [`A2:${last}2`, `A4:${last}4`, ...seg.map(([a, b]) => `${colName(a)}5:${colName(b)}5`), ...sigMerges],
-      }));
+      }), { printArea: `$A$1:$${last}$${rowsOut.length}` });
     });
   }
 
-  if (!sheets.length && !parts.delay) addSheet('ไม่มีข้อมูล', plainSheet({ rows: [[{ v: 'ไม่มีข้อมูล', s: st.center }]], cols: [20] }));
-
-  if (parts.main && parts.delay) {   // the standard-time tables of the form
-    ['xl/worksheets/sheet2.xml', 'xl/worksheets/sheet3.xml'].forEach((f) => { if (files[f]) write(f, backLinkOnTable(read(f), st.linkAlone)); });
-  }
+  if (!sheets.length) addSheet('ไม่มีข้อมูล', plainSheet({ rows: [[{ v: 'ไม่มีข้อมูล', s: st.center }]], cols: [20] }));
 
   /* ── workbook.xml: ชีตตามลำดับ + พื้นที่พิมพ์ของฟอร์ม Delay ── */
-  const refSheets = parts.delay
-    ? '<sheet name="ตาราง Delay (2)" sheetId="7" r:id="rId2"/><sheet name="ตาราง Delay" sheetId="2" r:id="rId3"/>'
-    : '';
   const sheetList = sheets.map((s, i) => `<sheet name="${esc(s.name)}" sheetId="${100 + i}" r:id="${s.rid}"/>`).join('');
-  const printAreas = sheets.map((s, i) => (s.printArea ? `<definedName name="_xlnm.Print_Area" localSheetId="${i}">'${esc(s.name)}'!$A$1:$AD$36</definedName>` : '')).join('');
+  const printAreas = sheets.map((s, i) => (s.printArea ? `<definedName name="_xlnm.Print_Area" localSheetId="${i}">'${esc(s.name)}'!${s.printArea === true ? '$A$1:$AD$36' : s.printArea}</definedName>` : '')).join('');
   let workbook = read('xl/workbook.xml');
-  workbook = workbook.replace(/<sheets>[\s\S]*?<\/sheets>/, `<sheets>${sheetList}${refSheets}</sheets>`);
+  workbook = workbook.replace(/<sheets>[\s\S]*?<\/sheets>/, `<sheets>${sheetList}</sheets>`);
   workbook = workbook.replace(/<definedNames>[\s\S]*?<\/definedNames>/, printAreas ? `<definedNames>${printAreas}</definedNames>` : '');
   write('xl/workbook.xml', workbook);
   write('xl/_rels/workbook.xml.rels', wbRels);
