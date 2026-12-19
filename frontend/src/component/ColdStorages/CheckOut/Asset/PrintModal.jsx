@@ -96,6 +96,7 @@ const PrintModal = ({ open, onClose, data }) => {
                     const historiesWithIndex = results.map((result, index) => ({
                         materialIndex: index,
                         history: result.data.history || [],
+                        history2: result.data.history2 || [],
                         qc_date: result.data.qc_date,
                         rework_date: result.data.rework_date,
                         rework_time: result.data.rework_time,
@@ -114,6 +115,7 @@ const PrintModal = ({ open, onClose, data }) => {
                     setColdHistory([{
                         materialIndex: 0,
                         history: response.data.history || [],
+                        history2: response.data.history2 || [],
                         qc_date: response.data.qc_date,
                         rework_date: response.data.rework_date,
                         rework_time: response.data.rework_time,
@@ -563,6 +565,7 @@ open={open}
                                         remark: historyData?.remark
                                     }}
                                     history={materialHistory}
+                                    history2={historyData?.history2 || []}
                                     qcDate={qcDate}
                                     reworkDate={reworkDate}
                                     reworkTime={reworkTime}
@@ -607,6 +610,7 @@ open={open}
 
                             }}
                             history={coldHistory[0]?.history || []}
+                            history2={coldHistory[0]?.history2 || []}
                             qcDate={coldHistory[0]?.qc_date}
                             reworkDate={coldHistory[0]?.rework_date}
                             reworkTime={coldHistory[0]?.rework_time}
@@ -633,6 +637,7 @@ const MaterialItem = ({
     index,
     item,
     history,
+    history2,
     qcDate,
     reworkDate,
     reworkTime,
@@ -1049,7 +1054,7 @@ const MaterialItem = ({
                             )}
                         </Box>
                     ))
-                ) : (
+                ) : !(history2 && history2.length > 0) && (
                     <Box sx={{
                         mb: 0.5,
                         '@media print': {
@@ -1061,6 +1066,61 @@ const MaterialItem = ({
                             value={item.come_cold_date ? formatThaiDateTime(item.come_cold_date) + " น." : "-"}
                             fontSizes={fontSizes}
                         />
+                    </Box>
+                )}
+
+                {/* ห้องเย็นใหญ่ (History.cs_come_cold_date* / cs_out_cold_date*, สูงสุด 10 รอบ) — แสดงเฉพาะเมื่อมีข้อมูล, แบบเดียวกับสลีป ColdStorage/RoomTableSupervisor/Asset/checkout/PrintModal.jsx */}
+                {history2 && history2.length > 0 && (
+                    <Box sx={{
+                        mt: 1,
+                        mb: 1,
+                        borderLeft: '3px solid #1552F0',
+                        borderRadius: '4px',
+                        backgroundColor: '#F5F8FF',
+                        padding: '6px 8px',
+                        '@media print': {
+                            marginTop: '3px',
+                            marginBottom: '3px',
+                            padding: '3px 5px',
+                            borderLeft: '2px solid #1552F0',
+                        },
+                    }}>
+                        <Typography variant="caption" sx={{
+                            color: '#1552F0',
+                            fontSize: fontSizes.label.screen,
+                            fontWeight: 'bold',
+                            display: 'block',
+                            mb: 0.5,
+                            '@media print': { fontSize: fontSizes.label.print, marginBottom: '2px' },
+                        }}>
+                            ห้องเย็นใหญ่
+                        </Typography>
+                        {history2.map((entry, idx) => (
+                            <Box key={`h2-${idx}`} sx={{
+                                mb: 0.5,
+                                pt: idx > 0 ? 0.5 : 0,
+                                borderTop: idx > 0 ? '1px dotted #ccc' : 'none',
+                                '@media print': { marginBottom: '2px', paddingTop: idx > 0 ? '2px' : 0 },
+                            }}>
+                                <InlineInfoItem
+                                    label={`เข้าห้องเย็นใหญ่${history2.length > 1 ? ` (รอบ ${entry.round})` : ''}`}
+                                    value={entry.come_date ? formatThaiDateTime(entry.come_date) + " น." : "-"}
+                                    fontSizes={fontSizes}
+                                />
+                                <InlineInfoItem
+                                    label={`ออกห้องเย็นใหญ่${history2.length > 1 ? ` (รอบ ${entry.round})` : ''}`}
+                                    value={entry.out_date ? formatThaiDateTime(entry.out_date) + " น." : "-"}
+                                    fontSizes={fontSizes}
+                                />
+                                {entry.come_date && entry.out_date && (
+                                    <InlineInfoItem
+                                        label={`DCS ห้องเย็นใหญ่${history2.length > 1 ? ` รอบ ${entry.round}` : ''}`}
+                                        value={calculateDCS(entry.come_date, entry.out_date) || "-"}
+                                        fontSizes={fontSizes}
+                                    />
+                                )}
+                            </Box>
+                        ))}
                     </Box>
                 )}
 
