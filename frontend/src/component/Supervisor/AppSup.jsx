@@ -41,6 +41,7 @@ const LineAlertPage = lazy(() => import("./LineAlert/LineAlertPage")); // send t
 const ReportPage = lazy(() => import("./Report/ReportPage")); // one report: %Tie / Pareto / trend / table (replaces Delay %, Delay SC, Delay IP)
 const SupplierPage = lazy(() => import("./Supplier/SupplierPage")); // WISEUP: suppliers → goods receipts, incoming inspection results; customer summary
 const IngredientPage = lazy(() => import("./Ingredient/IngredientPage")); // every ingredient (WC): products that use it, what was weighed, alias / remark kept in PFCMv2
+const SheetPage = lazy(() => import("../Sheet/SheetPage")); // only its Done table (ดำเนินการเสร็จสิ้น) at /sup/Done — the in-process table stays removed for Supervisor
 
 
 // เก็บเส้นทางทั้งหมดไว้ใน Array เพื่อลดโค้ดซ้ำซ้อน
@@ -83,6 +84,7 @@ const routes = [
 { path: "/LineAlert", element: <LineAlertPage /> },
 { path: "/Supplier", element: <SupplierPage /> },
 { path: "/Ingredient", element: <IngredientPage /> },
+{ path: "/Done", element: <SheetPage role="sup" view="done" /> },
   // // จัดการการทำงาน
   // { path: "/Table/WorkPlace", element: <TableWorkPlaceSup /> },
   // { path: "/Table/Role", element: <TableRoleSup /> },
@@ -113,7 +115,8 @@ function AppSup() {
           {["/DelayTimepercentage_tie", "/DelayTimeTrackingRM", "/TrackTrolley/inprocess"].map((p) => (
             <Route key={p} path={p} element={<Navigate to="/sup/Report" replace />} />
           ))}
-          {/* pages that were removed (the Sheet pages กำลังดำเนินการ / ดำเนินการเสร็จสิ้น, ค้นหา mapping_id and ProdRawmat too): old links go to ตารางวัตถุดิบ */}
+          {/* pages that were removed (the Sheet page กำลังดำเนินการ, ค้นหา mapping_id and ProdRawmat too): old links go to ตารางวัตถุดิบ.
+              ดำเนินการเสร็จสิ้น is back on its own address /sup/Done (Done table only); the old /sup/Sheet still goes to ตารางวัตถุดิบ */}
           {["/", "/Sheet", "/Mapping", "/ProdRawmat", "/TableMainSupv", "/TableToCold", "/HisInput", "/ipscvF", "/AddPKG", "/AddIGD", "/DelayTraking", "/import/rm/csv", "/delay/report", "/delay/report/line", "/DelayTimeTrackingRMinprocess"].map((p) => (
             <Route key={p} path={p} element={<Navigate to="/sup/Rawmat" replace />} />
           ))}
