@@ -4,7 +4,7 @@ import jsPDF from 'jspdf';
 import { thSarabunBase64 } from '../../../../fonts/thSarabunBase64';
 import { thSarabunBoldBase64 } from '../../../../fonts/thSarabunBoldBase64';
 import {
-  getRemappedRow, isSpecialGroup, calculateDBS1FromMapped, calculateDBS2FromMapped, calculateDBS3FromMapped, calculateDBS4FromMapped,
+  getRemappedRow, reportColdCols, isSpecialGroup, calculateDBS1FromMapped, calculateDBS2FromMapped, calculateDBS3FromMapped, calculateDBS4FromMapped,
   calcDBS1Minutes, calcDBS2Minutes, calcDBS3Minutes, calcDBS4Minutes, parseStandardDBSToMinutes,
 } from './delayReportCore';
 import { isMark, pageHeights, paginateByHeight } from './remarkLayout';
@@ -306,6 +306,7 @@ export const buildDelayReportPdf = (dataRows, sigData = {}, meta = {}) => {
       const rowFill = i % 2 === 0 ? [255, 255, 255] : [240, 248, 255];
       const m = getRemappedRow(row);
       const sp = isSpecialGroup(row);
+      const cold = reportColdCols(row, m);
 
       const s1 = parseStandardDBSToMinutes(row.DBS1 ?? row.dbs1);
       const s2 = parseStandardDBSToMinutes(row.DBS2 ?? row.dbs2);
@@ -340,10 +341,10 @@ export const buildDelayReportPdf = (dataRows, sigData = {}, meta = {}) => {
       cell(row.odor, sensoryCellW, { fontSize: 4 }, true);
       cell(row.texture, sensoryCellW, { fontSize: 4 }, true);
       cell(formatDateTimeForPDF(m._A), colPrepA, { fontSize: 5, bold: true });
-      cell(formatDateTimeForPDF(m._B), colCold1, { fontSize: 5, bold: true });
-      cell(formatDateTimeForPDF(m._C), colColdOut1, { fontSize: 5, bold: true });
-      cell(sp ? '-' : formatDateTimeForPDF(m._D), colCold2, { fontSize: 5, bold: true });
-      cell(sp ? '-' : formatDateTimeForPDF(m._E), colColdOut2, { fontSize: 5, bold: true });
+      cell(formatDateTimeForPDF(cold.B), colCold1, { fontSize: 5, bold: true });
+      cell(formatDateTimeForPDF(cold.C), colColdOut1, { fontSize: 5, bold: true });
+      cell(sp ? '-' : formatDateTimeForPDF(cold.D), colCold2, { fontSize: 5, bold: true });
+      cell(sp ? '-' : formatDateTimeForPDF(cold.E), colColdOut2, { fontSize: 5, bold: true });
       cell(formatDateTimeForPDF(m._F), colPacked, { fontSize: 5, bold: true });
       cellOver(calculateDBS1FromMapped(m, row), colDBS1, over1, { fontSize: 5, bold: true });
       cellOver(calculateDBS2FromMapped(m, sp), colDBS2, over2, { fontSize: 5, bold: true });

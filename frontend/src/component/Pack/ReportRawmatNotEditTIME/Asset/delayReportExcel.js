@@ -6,7 +6,7 @@
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import templateUrl from '../../../../assets/templates/F3PFPF67.xlsx?url';
 import {
-  getRemappedRow, isSpecialGroup, calcDBS1Minutes, calcDBS2Minutes, calcDBS3Minutes, calcDBS4Minutes, formatMinutesToTime,
+  getRemappedRow, isSpecialGroup, reportColdCols, calcDBS1Minutes, calcDBS2Minutes, calcDBS3Minutes, calcDBS4Minutes, formatMinutesToTime,
 } from './delayReportCore';
 import { reportRemark, reportRemarkLines } from '../../../Sheet/Asset/fishBatch';
 import { letterCount, pageHeights, paginateByHeight } from './remarkLayout';
@@ -58,6 +58,7 @@ export const setCell = (xml, ref, value) => {
 export const lineOf = (row, remark) => {
   const m = getRemappedRow(row);
   const sp = isSpecialGroup(row);
+  const cold = reportColdCols(row, m);
   const batch = String(row.batch_after ?? '').split(',')[0].trim();
   return {
     A: row.production ?? row.doc_no ?? '',
@@ -70,7 +71,7 @@ export const lineOf = (row, remark) => {
     Q: row.color ?? row.qc_color ?? '',
     R: row.odor ?? row.qc_odor ?? '',
     S: row.texture ?? row.qc_texture ?? '',
-    T: fmtDT(m._A), U: fmtDT(m._B), V: fmtDT(m._C), W: fmtDT(m._D), X: fmtDT(m._E), Y: fmtDT(m._F),
+    T: fmtDT(m._A), U: fmtDT(cold.B), V: fmtDT(cold.C), W: fmtDT(cold.D), X: fmtDT(cold.E), Y: fmtDT(m._F),
     Z: hm(calcDBS1Minutes(m, row)),
     AA: hm(calcDBS2Minutes(m, sp)),
     AB: hm(calcDBS3Minutes(m, sp)),

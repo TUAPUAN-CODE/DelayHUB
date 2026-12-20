@@ -86,3 +86,22 @@ test("F3PFPF67 Remark cell: one line per room, '→' for a move; tall rows take 
   assert.equal(Math.round(hs.reduce((a, h) => a + h, 0)), 425);
   assert.equal(letterCount("ห้องเย็น"), 6);
 });
+
+test("ช่องห้องเย็น 1 / 2 ของ F3PFPF67 = รอบห้องเย็นเล็ก + ใหญ่ เรียงตามเวลาเข้า", async () => {
+  const { reportColdCols } = await import("../src/component/Pack/ReportRawmatNotEditTIME/Asset/delayReportCore.js");
+  const base = { rm_group_id: 1, rmit_date: "2026-12-20 07:00:00", sc_pack_date: "2026-12-20 16:00:00" };
+  // ห้องเย็นเล็กรอบเดียว + ห้องเย็นใหญ่รอบเดียว → ห้องเย็น 2 = ห้องเย็นใหญ่
+  assert.deepEqual(reportColdCols({ ...base, come_cold_date: "2026-12-20 09:00:00", out_cold_date: "2026-12-20 10:00:00",
+    cs_come_cold_date: "2026-12-20 13:00:00", cs_out_cold_date: "2026-12-20 15:00:00" }),
+  { B: "2026-12-20 09:00:00", C: "2026-12-20 10:00:00", D: "2026-12-20 13:00:00", E: "2026-12-20 15:00:00" });
+  // ห้องเย็นใหญ่เกิดก่อนห้องเย็นเล็ก → ห้องเย็นใหญ่เป็นรอบ 1
+  assert.deepEqual(reportColdCols({ ...base, come_cold_date: "2026-12-20 12:00:00", out_cold_date: "2026-12-20 13:00:00",
+    cs_come_cold_date: "2026-12-20 08:00:00", cs_out_cold_date: "2026-12-20 09:00:00" }),
+  { B: "2026-12-20 08:00:00", C: "2026-12-20 09:00:00", D: "2026-12-20 12:00:00", E: "2026-12-20 13:00:00" });
+  // มีแต่ห้องเย็นใหญ่ (ยังไม่ออก) → รอบ 1 ไม่มีเวลาออก, รอบ 2 ว่าง
+  assert.deepEqual(reportColdCols({ ...base, cs_come_cold_date: "2026-12-20 08:00:00", cs_out_cold_date: "-" }),
+  { B: "2026-12-20 08:00:00", C: null, D: null, E: null });
+  // กลุ่มพิเศษ (55) ใช้ค่าเดิมของกลุ่ม
+  assert.deepEqual(reportColdCols({ rm_group_id: 55, start_mixed_date: "x", rmit_date: "y", cs_come_cold_date: "2026-12-20 08:00:00" }),
+  { B: "x", C: "y", D: null, E: null });
+});
