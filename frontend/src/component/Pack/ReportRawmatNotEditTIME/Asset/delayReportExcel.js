@@ -1,25 +1,26 @@
 // Excel รายงานควบคุมเวลาการผลิต ตามแบบฟอร์ม F3PFPF67 (ไฟล์ต้นฉบับ src/assets/templates/F3PFPF67.xlsx)
 // เปิดไฟล์ต้นฉบับแล้วเติมค่าลงเซลล์โดยตรง (แก้ XML ในไฟล์) — รูปแบบ เส้น โลโก้ ขนาดหน้ากระดาษคงเดิมทุกอย่าง
 // 1 หน้า = 17 แถว (แถว 11–27) · เกิน 17 แถว = เพิ่มชีต "F3PFPF67 (หน้า n)" ทีละหน้า
-// หมายเหตุยาวเกินช่อง (AD) = ส่วนต้น + "…(ดูข้อ n)" แล้วข้อความเต็มอยู่ชีต "F3PFPF67 หมายเหตุ" ต่อจากหน้าฟอร์ม (remarkNotes.js)
+// ช่องหมายเหตุ (AD): 1 บรรทัดต่อเรื่อง (หมายเหตุที่พิมพ์, แต่ละห้องเย็น / การย้ายห้อง) — แถวนั้นสูงขึ้น แถวว่างท้ายหน้าเตี้ยลง ไม่พอ = หน้าใหม่ (remarkLayout.js)
 // ชื่อชีตข้างในไฟล์ต้นฉบับยังเป็น "F3PFPV04 (2)" (ไม่แก้ไฟล์ต้นฉบับ: DocHUB ใช้ไฟล์เดียวกันและอ้างชื่อนี้) — ตอนส่งออกเปลี่ยนเป็น "F3PFPF67 (หน้า 1)"
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import templateUrl from '../../../../assets/templates/F3PFPF67.xlsx?url';
 import {
   getRemappedRow, isSpecialGroup, calcDBS1Minutes, calcDBS2Minutes, calcDBS3Minutes, calcDBS4Minutes, formatMinutesToTime,
 } from './delayReportCore';
-import { reportRemark } from '../../../Sheet/Asset/fishBatch';
-import { NOTES_TITLE, letterCount, placeOf, remarkNotes } from './remarkNotes';
+import { reportRemark, reportRemarkLines } from '../../../Sheet/Asset/fishBatch';
+import { letterCount, pageHeights, paginateByHeight } from './remarkLayout';
 
 export const FIRST_ROW = 11;
 export const ROWS_PER_PAGE = 17;
 const BATCH_COLS = ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
 export const FORM_SHEET = 'F3PFPF67';
 const TEMPLATE_SHEET = 'F3PFPV04 \\(2\\)';   // the name of the form sheet inside the template file (regex)
-const NOTES_SHEET = `${FORM_SHEET} หมายเหตุ`;
-// ช่องหมายเหตุ (AD, กว้าง 19) ตัวอักษร Angsana New 10 ตัดบรรทัดได้ 2 บรรทัดในความสูงแถวเดิม ≈ 46 ตัวอักษร (ไม่นับสระบน/ล่าง) — ยาวกว่านี้ไปชีตหมายเหตุ
-export const REMARK_LETTERS = 46;
+// ช่องหมายเหตุ (AD, กว้าง 19) ตัวอักษร Angsana New 10: ≈ 24 ตัวอักษรต่อบรรทัด (ไม่นับสระบน/ล่าง), บรรทัดละ ≈ 12.5 pt — ใช้ตั้งความสูงแถว
 const REMARK_FONT_SIZE = 10;
+export const REMARK_LETTERS_PER_LINE = 24;
+const REMARK_LINE_PT = 12.5;
+const MIN_EMPTY_PT = 13;   // แถวว่างเตี้ยได้ถึงเท่านี้
 
 const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const p2 = (n) => String(n).padStart(2, '0');
@@ -53,7 +54,7 @@ export const setCell = (xml, ref, value) => {
   });
 };
 
-/** แถวหน้า Done / Report → ค่าของ 1 บรรทัดในแบบฟอร์ม · remark = ข้อความช่องหมายเหตุที่ตัดให้พอดีแล้ว (ไม่ส่ง = หมายเหตุเต็ม) */
+/** แถวหน้า Done / Report → ค่าของ 1 บรรทัดในแบบฟอร์ม · remark = ข้อความช่องหมายเหตุ (ไม่ส่ง = หมายเหตุบรรทัดเดียว) */
 export const lineOf = (row, remark) => {
   const m = getRemappedRow(row);
   const sp = isSpecialGroup(row);
@@ -132,9 +133,15 @@ export const normalizeDataFonts = (sheetXml, stylesXml) => {
   return { sheetXml: out, stylesXml: newStyles };
 };
 
-/** remarks = ข้อความช่องหมายเหตุของ rows ที่ตัดให้พอดีแล้ว (ไม่ส่ง = หมายเหตุเต็ม) */
-export const fillSheet = (xml, rows, meta, page, pages, remarks) => {
+/** layout = { remarks: ข้อความช่องหมายเหตุของ rows (หลายบรรทัด), heights: ความสูงทั้ง 17 แถวของหน้า (pt) } — ไม่ส่ง = หมายเหตุบรรทัดเดียว ความสูงเดิม */
+export const fillSheet = (xml, rows, meta, page, pages, layout = {}) => {
+  const { remarks, heights } = layout;
   let s = xml;
+  if (heights) {
+    heights.forEach((h, i) => {
+      s = s.replace(new RegExp(`(<row r="${FIRST_ROW + i}"[^>]*?)\\sht="[^"]*"`), `$1 ht="${h.toFixed(2)}"`);
+    });
+  }
   s = setCell(s, 'A4', `Date: ${meta.exportDate || '................'}   Shift: ${meta.exportShift || '........'}   Line: ${meta.exportLine || '................'}`);
   s = setCell(s, 'T4', `Plant: ${meta.exportPlant || '................'}`);
   s = setCell(s, 'AD4', `Page ${page} / ${pages}`);
@@ -150,55 +157,6 @@ export const fillSheet = (xml, rows, meta, page, pages, remarks) => {
   return s;
 };
 
-/* ═══ ชีตหมายเหตุเพิ่มเติม ═════════════════════════════════════════════════ */
-/** adds the fonts / borders / cell formats of the notes sheet to styles.xml: returns { xml, ids } */
-const addNotesStyles = (stylesXml) => {
-  let xml = stylesXml;
-  const append = (tag, items) => {
-    const m = xml.match(new RegExp(`<${tag} count="(\\d+)"([^>]*)>([\\s\\S]*?)</${tag}>`));
-    const base = Number(m[1]);
-    xml = xml.replace(m[0], `<${tag} count="${base + items.length}"${m[2]}>${m[3]}${items.join('')}</${tag}>`);
-    return base;
-  };
-  const font = (extra, sz) => `<font>${extra}<sz val="${sz}"/><color theme="1"/><name val="Angsana New"/><family val="1"/></font>`;
-  const f0 = append('fonts', [font('', 14), font('<b/>', 14), font('<b/>', 16)]);
-  const fl0 = append('fills', ['<fill><patternFill patternType="solid"><fgColor rgb="FFD2E4FF"/><bgColor indexed="64"/></patternFill></fill>']);
-  const b0 = append('borders', ['<border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border>']);
-  const xf = (f, fill, border, align) => `<xf numFmtId="0" fontId="${f0 + f}" fillId="${fill ? fl0 : 0}" borderId="${border ? b0 : 0}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${align}/></xf>`;
-  const x0 = append('cellXfs', [
-    xf(2, false, false, 'vertical="center"'),                                   // title
-    xf(0, false, false, 'vertical="center"'),                                   // info line
-    xf(1, true, true, 'horizontal="center" vertical="center" wrapText="1"'),    // header
-    xf(0, false, true, 'horizontal="center" vertical="top"'),                   // centered cell
-    xf(0, false, true, 'horizontal="left" vertical="top" wrapText="1"'),        // text cell
-  ]);
-  return { xml, ids: { title: x0, info: x0 + 1, head: x0 + 2, center: x0 + 3, text: x0 + 4 } };
-};
-
-const NOTE_COLS = [{ t: 'ข้อ', w: 6 }, { t: 'หน้า / แถว', w: 11 }, { t: 'โค้ด', w: 12 }, { t: 'วัตถุดิบ', w: 30 }, { t: 'Batch', w: 14 }, { t: 'หมายเหตุ (ข้อความเต็ม)', w: 95 }];
-const NOTE_LETTERS_PER_LINE = 85;   // หมายเหตุ (กว้าง 95) ตัวอักษร Angsana New 14 ≈ 85 ตัวต่อบรรทัด — ใช้ตั้งความสูงแถว
-
-/** the notes sheet: the full text of every remark that did not fit, with the page / line of the form it belongs to */
-export const notesSheetXml = (rows, notes, meta, ids) => {
-  const cellXml = (ref, v, s) => (v === '' || v === null || v === undefined ? `<c r="${ref}" s="${s}"/>` : `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`);
-  const cols = 'ABCDEF';
-  const body = [
-    `<row r="1" ht="27" customHeight="1">${cellXml('A1', `${NOTES_TITLE} — ${FORM_SHEET}`, ids.title)}</row>`,
-    `<row r="2" ht="21" customHeight="1">${cellXml('A2', `Date: ${meta.exportDate || '-'}   Shift: ${meta.exportShift || '-'}   Line: ${meta.exportLine || '-'}   Plant: ${meta.exportPlant || '-'}`, ids.info)}</row>`,
-    `<row r="4" ht="24" customHeight="1">${NOTE_COLS.map((c, i) => cellXml(`${cols[i]}4`, c.t, ids.head)).join('')}</row>`,
-  ];
-  notes.forEach((nt, k) => {
-    const r = 5 + k;
-    const row = rows[nt.index];
-    const at = placeOf(nt.index, ROWS_PER_PAGE);
-    const vals = [String(nt.n), `${at.page} / ${at.line}`, row.production ?? row.doc_no ?? '', row.mat_name ?? '', String(row.batch_after ?? '').split(',')[0].trim(), nt.text];
-    const lines = Math.max(1, Math.ceil(letterCount(nt.text) / NOTE_LETTERS_PER_LINE), Math.ceil(letterCount(vals[3]) / 26));
-    body.push(`<row r="${r}" ht="${lines * 20 + 4}" customHeight="1">${vals.map((v, i) => cellXml(`${cols[i]}${r}`, v, i < 2 ? ids.center : ids.text)).join('')}</row>`);
-  });
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="21"/><cols>${NOTE_COLS.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.w}" customWidth="1"/>`).join('')}</cols><sheetData>${body.join('')}</sheetData><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
-};
-
 /**
  * rows: แถวที่จะออกรายงาน (เรียงตามต้องการแล้ว) · meta: { exportDate, exportShift, exportLine, exportPlant, recordedBy, reviewedBy, qcManager }
  * ดาวน์โหลดไฟล์ .xlsx ทันที
@@ -209,18 +167,33 @@ export const exportDelayReportExcel = async (rows, meta = {}) => {
   const read = (p) => strFromU8(files[p]);
   const write = (p, t) => { files[p] = strToU8(t); };
 
-  const pages = Math.max(1, Math.ceil(rows.length / ROWS_PER_PAGE));
   const normalized = normalizeDataFonts(read('xl/worksheets/sheet1.xml'), read('xl/styles.xml'));
-  const { cells: remarks, notes } = remarkNotes(rows, (t) => letterCount(t) <= REMARK_LETTERS);
-  const noteStyles = notes.length ? addNotesStyles(normalized.stylesXml) : null;
-  write('xl/styles.xml', noteStyles ? noteStyles.xml : normalized.stylesXml);
+  write('xl/styles.xml', normalized.stylesXml);
+  // ความสูงของแถว: หมายเหตุหลายบรรทัด = สูงขึ้น · กรอบตาราง 17 แถวสูงเท่าเดิม (แถวว่างเตี้ยลง) · ไม่พอ = หน้าใหม่
+  const baseHs = Array.from({ length: ROWS_PER_PAGE }, (_, i) => Number((normalized.sheetXml.match(new RegExp(`<row r="${FIRST_ROW + i}"[^>]*?\\sht="([^"]+)"`)) || [])[1]) || 24.95);
+  const budget = baseHs.reduce((a, h) => a + h, 0);
+  const baseH = Math.min(...baseHs);
+  const remarkLines = rows.map((row) => reportRemarkLines(row));
+  const remarks = remarkLines.map((lines) => lines.join('\n'));
+  const rowHs = remarkLines.map((lines) => {
+    const n = lines.reduce((a, l) => a + Math.max(1, Math.ceil(letterCount(l) / REMARK_LETTERS_PER_LINE)), 0);
+    return Math.max(baseH, n * REMARK_LINE_PT + 4);
+  });
+  const pageIdx = paginateByHeight(rowHs, ROWS_PER_PAGE, budget, MIN_EMPTY_PT);
+  const pages = pageIdx.length;
+  const pageRows = (p) => pageIdx[p - 1].map((k) => rows[k]);
+  const layoutOf = (p) => {
+    const idx = pageIdx[p - 1];
+    // a page with only normal rows keeps the form's own heights
+    if (idx.every((k) => rowHs[k] <= baseH)) return { remarks: idx.map((k) => remarks[k]) };
+    return { remarks: idx.map((k) => remarks[k]), heights: pageHeights(idx.map((k) => rowHs[k]), ROWS_PER_PAGE, budget, MIN_EMPTY_PT) };
+  };
   const baseSheet = normalized.sheetXml;
   const baseSheetRels = read('xl/worksheets/_rels/sheet1.xml.rels');
   const baseDrawing = files['xl/drawings/drawing1.xml'];
   const baseDrawingRels = files['xl/drawings/_rels/drawing1.xml.rels'];
 
-  const remarksOf = (p) => remarks.slice((p - 1) * ROWS_PER_PAGE, p * ROWS_PER_PAGE);
-  write('xl/worksheets/sheet1.xml', fillSheet(baseSheet, rows.slice(0, ROWS_PER_PAGE), meta, 1, pages, remarksOf(1)));
+  write('xl/worksheets/sheet1.xml', fillSheet(baseSheet, pageRows(1), meta, 1, pages, layoutOf(1)));
 
   let workbook = read('xl/workbook.xml');
   let wbRels = read('xl/_rels/workbook.xml.rels');
@@ -232,21 +205,13 @@ export const exportDelayReportExcel = async (rows, meta = {}) => {
     const sheetFile = `sheet${100 + p}.xml`;
     const drawingFile = `drawing${100 + p}.xml`;
     const rid = `rIdP${p}`;
-    write(`xl/worksheets/${sheetFile}`, fillSheet(baseSheet, rows.slice((p - 1) * ROWS_PER_PAGE, p * ROWS_PER_PAGE), meta, p, pages, remarksOf(p)));
+    write(`xl/worksheets/${sheetFile}`, fillSheet(baseSheet, pageRows(p), meta, p, pages, layoutOf(p)));
     write(`xl/worksheets/_rels/${sheetFile}.rels`, baseSheetRels.replace('../drawings/drawing1.xml', `../drawings/${drawingFile}`));
     files[`xl/drawings/${drawingFile}`] = baseDrawing;
     files[`xl/drawings/_rels/${drawingFile}.rels`] = baseDrawingRels;
     wbRels = wbRels.replace('</Relationships>', `<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/${sheetFile}"/></Relationships>`);
     types = types.replace('</Types>', `<Override PartName="/xl/worksheets/${sheetFile}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/drawings/${drawingFile}" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>`);
     extraSheets.push(`<sheet name="${FORM_SHEET} (หน้า ${p})" sheetId="${nextSheetId}" r:id="${rid}"/>`);
-    nextSheetId += 1;
-  }
-  if (notes.length) {
-    // หมายเหตุเพิ่มเติม: ชีตต่อจากหน้าฟอร์มหน้าสุดท้าย
-    write('xl/worksheets/sheet199.xml', notesSheetXml(rows, notes, meta, noteStyles.ids));
-    wbRels = wbRels.replace('</Relationships>', '<Relationship Id="rIdNotes" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet199.xml"/></Relationships>');
-    types = types.replace('</Types>', '<Override PartName="/xl/worksheets/sheet199.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
-    extraSheets.push(`<sheet name="${NOTES_SHEET}" sheetId="${nextSheetId}" r:id="rIdNotes"/>`);
     nextSheetId += 1;
   }
   if (extraSheets.length) {

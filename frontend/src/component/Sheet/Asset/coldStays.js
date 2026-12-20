@@ -78,6 +78,24 @@ export const staysText = (stays, opts = {}) => {
   }).join(" → ");
 };
 
+/**
+ * One line per room for the Remark cell of the report: "CHILL 11 13:00–14:00", "→ CSR 10 14:00–15:00 (ไม่นับ Delay)".
+ * "→" = moved straight from the room above (a move between rooms); no arrow = a new round (the row was out of the cold rooms in between)
+ */
+export const staysLines = (stays, opts = {}) => {
+  const list = roomStays(stays);
+  if (!list.length) return [];
+  const firstDay = ddmm(list[0].in);
+  return list.map((s, i) => {
+    const prev = list[i - 1];
+    const moved = prev && prev.out && prev.out.slice(0, 16) === String(s.in).slice(0, 16);
+    const day = ddmm(s.in);
+    const from = `${day !== firstDay ? `${day} ` : ""}${hhmm(s.in)}`;
+    const to = s.out ? `${ddmm(s.out) !== day ? `${ddmm(s.out)} ` : ""}${hhmm(s.out)}` : (opts.open ?? "ยังอยู่");
+    return `${moved ? "→ " : ""}${s.room} ${from}–${to}${s.nodcs ? " (ไม่นับ Delay)" : ""}`;
+  });
+};
+
 /** the row's stays, or [] (rows read before the table existed have none) — parsed once per row (the table asks for every render / sort / filter) */
 const PARSED = new WeakMap();
 export const rowColdStays = (row) => {
@@ -101,17 +119,27 @@ const round = (label, a, b) => (timeOf(a) ? `${label} ${timeOf(a)}–${timeOf(b)
  */
 export const coldRemark = (row) => {
   const stays = rowColdStays(row);
-  if (stays.length) {
-    const show = stays.some((s) => s.cs_id >= 10 || s.nodcs) || roomMoveCount(stays) > 0;
-    return show ? `ห้องเย็น: ${staysText(stays)}` : "";
-  }
-  if (!row) return "";
-  const parts = [
+  if (stays.length) return showStays(stays) ? `ห้องเย็น: ${staysText(stays)}` : "";
+  return oldRounds(row).join(", ");
+};
+
+/** the same as coldRemark, one line per room / round — the Remark cell of the PDF / Excel form (each room on its own line) */
+export const coldRemarkLines = (row) => {
+  const stays = rowColdStays(row);
+  if (stays.length) return showStays(stays) ? staysLines(stays) : [];
+  return oldRounds(row);
+};
+
+// stays are written when the row was in a large room, changed room, or stayed in a room that does not count
+const showStays = (stays) => stays.some((s) => s.cs_id >= 10 || s.nodcs) || roomMoveCount(stays) > 0;
+// rows from before the stays were recorded: cold room round 3 and the large-room rounds (no column in the form)
+const oldRounds = (row) => {
+  if (!row) return [];
+  return [
     round("ห้องเย็น 3", row.come_cold_date_three, row.out_cold_date_three),
     round("ห้องเย็นใหญ่ 1", row.cs_come_cold_date, row.cs_out_cold_date),
     round("ห้องเย็นใหญ่ 2", row.cs_come_cold_date_two, row.cs_out_cold_date_two),
     round("ห้องเย็นใหญ่ 3", row.cs_come_cold_date_three, row.cs_out_cold_date_three),
     round("ห้องเย็นใหญ่ 4", row.cs_come_cold_date_four, row.cs_out_cold_date_four),
   ].filter(Boolean);
-  return parts.join(", ");
 };

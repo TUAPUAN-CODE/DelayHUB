@@ -67,22 +67,22 @@ test("report remark (F3PFPF67 PDF / Excel / DocHUB): rooms + times the form has 
   assert.equal(reportRemark({ ...ROW, come_cold_date_three: "2026-12-20 11:00:00", out_cold_date_three: "2026-12-20 11:30:00" }), "ห้องเย็น 3 11:00–11:30, ห้องเย็นใหญ่ 1 13:00–15:00");
 });
 
-test("F3PFPF67 remark too long for its cell: cut at a whole stay + '…(ดูข้อ n)', full text in the notes", async () => {
-  const { remarkNotes, cutToFit, letterCount } = await import("../src/component/Pack/ReportRawmatNotEditTIME/Asset/remarkNotes.js");
-  const fits = (t) => letterCount(t) <= 46;
-  const long = { ...ROW, cold_stays: JSON.stringify([
+test("F3PFPF67 Remark cell: one line per room, '→' for a move; tall rows take height from the empty lines", async () => {
+  const { reportRemarkLines } = await import("../src/component/Sheet/Asset/fishBatch.js");
+  const { paginateByHeight, pageHeights, letterCount } = await import("../src/component/Pack/ReportRawmatNotEditTIME/Asset/remarkLayout.js");
+  const stays = JSON.stringify([
     { cs_id: 3, room: "Chill 4", in: "2026-12-20 09:00:00", out: "2026-12-20 10:00:00", nodcs: 0 },
     { cs_id: 11, room: "CHILL 11", in: "2026-12-20 13:00:00", out: "2026-12-20 14:00:00", nodcs: 0 },
     { cs_id: 14, room: "CSR 10", in: "2026-12-20 14:00:00", out: "2026-12-20 15:00:00", nodcs: 1 },
-  ]) };
-  const { cells, notes } = remarkNotes([{ remark_dalay: "สั้น" }, long, {}], fits);
-  assert.equal(cells[0], "สั้น");
-  assert.equal(cells[1], "ห้องเย็น: Chill 4 09:00–10:00 …(ดูข้อ 1)");
-  assert.equal(cells[2], "");
-  assert.equal(notes.length, 1);
-  assert.equal(notes[0].index, 1);
-  assert.match(notes[0].text, /CSR 10 14:00–15:00 \(ไม่นับ Delay\)$/);
-  // marks above / below a letter take no width and are never cut from their letter
+  ]);
+  assert.deepEqual(reportRemarkLines({ ...ROW, remark_dalay: "รอคิว", cold_stays: stays }),
+    ["รอคิว", "Chill 4 09:00–10:00", "CHILL 11 13:00–14:00", "→ CSR 10 14:00–15:00 (ไม่นับ Delay)"]);
+  assert.deepEqual(reportRemarkLines({}), []);
+  // 17 lines of 25: normal rows fill one page exactly; a tall row pushes the last rows to the next page
+  assert.deepEqual(paginateByHeight(Array(17).fill(25), 17, 425, 13).map((p) => p.length), [17]);
+  assert.deepEqual(paginateByHeight([60, ...Array(16).fill(25)], 17, 425, 13).map((p) => p.length), [14, 3]);
+  const hs = pageHeights([60, 25], 17, 425, 13);
+  assert.equal(hs.length, 17);
+  assert.equal(Math.round(hs.reduce((a, h) => a + h, 0)), 425);
   assert.equal(letterCount("ห้องเย็น"), 6);
-  assert.match(cutToFit("ก้".repeat(40), " …", (t) => letterCount(t) <= 10), /^(ก้)+ …$/);
 });
