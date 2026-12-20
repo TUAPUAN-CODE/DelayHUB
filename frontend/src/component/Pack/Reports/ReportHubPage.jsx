@@ -14,7 +14,7 @@ const readUnlocked = () => {
   try { return sessionStorage.getItem(UNLOCK_KEY) === "1"; } catch { return false; }
 };
 
-// แท็บ "Report" (ผู้ใช้) ถูกตัดออก: ออกรายงาน Delay (PDF / Excel F3PFPV04) จากหน้า "ดำเนินการเสร็จสิ้น" แทน
+// แท็บ "Report" (ผู้ใช้) ถูกตัดออก: ออกรายงาน Delay (PDF / Excel F3PFPF67) จากหน้า "ดำเนินการเสร็จสิ้น" แทน
 const VIEWS = [
   { key: "history", label: "ประวัติ Report" },
   { key: "sup", label: "Report (หัวหน้า / แก้ไขเวลา)" },

@@ -248,6 +248,8 @@ const RULES = [
   { m: "POST", p: /^\/api\/pack\/pkg\/details$/, check: adminOrUnlock, final: true },
   // what the page "ค้นหา mapping_id" reads (it is on the menu of every Role): any logged-in user, not narrowed by rolePolicy.json
   { m: "GET", p: /^\/api\/sheet\/(mapping|edit-options|lineage|flow|flow-ids)$/, check: () => null, final: true }, // the page "ค้นหา mapping_id" shows the history to whoever unlocked the edit
+  // หน้า Setting (Supervisor): ตั้ง Role ที่ดูหน้า "ดำเนินการเสร็จสิ้น" ได้เฉพาะวันนี้ — เฉพาะหัวหน้า (6/8) และ route ต้องตรวจรหัสผ่าน Setting เพิ่ม (อ่านค่าได้ทุก Role)
+  { m: "PUT", p: /^\/api\/sheet\/done-settings$/, check: adminOnly, final: true },
   // การตั้งค่าตารางเป็นของแต่ละบัญชี
   { m: "GET", p: /^\/api\/sheet\/prefs$/, check: selfOrAdmin((req) => req.query.user_id) },
   { m: "PUT", p: /^\/api\/sheet\/prefs$/, check: selfOrAdmin((req) => req.body && req.body.user_id) },
@@ -313,6 +315,6 @@ const authorize = (req, res, next) => {
 };
 
 module.exports = {
-  authenticate, authorize, isPublic, isPrivateIp, ADMIN_ROLES, isAdmin,
+  authenticate, authorize, isPublic, isPrivateIp, ADMIN_ROLES, isAdmin, activeRoleOf,
   getAuthMode, getEnforceAt, isAutoMode, initAuth, readMissing, readUsage, recordUsage, flushBuffers,
 };

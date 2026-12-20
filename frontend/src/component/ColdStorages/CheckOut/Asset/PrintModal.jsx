@@ -6,7 +6,8 @@ import { printSlip } from "../../../../services/slipPrint";
 import { Box, Button, Typography, Dialog, Divider, CircularProgress } from '@mui/material';
 import axios from "axios";
 import { QRCodeCanvas } from "qrcode.react";
-import { RemarkCsLine, loadRemarkCs } from "../../../Layout/RemarkCs";
+import ColdStaySlip, { roundDcs } from "../../../Layout/ColdStaySlip";
+import { RemarkCsLine, loadRemarkCs, StuffChunkLines } from "../../../Layout/RemarkCs";
 axios.defaults.withCredentials = true;
 
 const API_URL = import.meta.env.VITE_API_URL;
@@ -96,6 +97,7 @@ const PrintModal = ({ open, onClose, data }) => {
                     const historiesWithIndex = results.map((result, index) => ({
                         materialIndex: index,
                         history: result.data.history || [],
+                        history2: result.data.history2 || [],
                         qc_date: result.data.qc_date,
                         rework_date: result.data.rework_date,
                         rework_time: result.data.rework_time,
@@ -104,7 +106,8 @@ const PrintModal = ({ open, onClose, data }) => {
                         cold_to_pack: result.data.cold_to_pack,
                         come_cold_date_latest: result.data.come_cold_date_latest,
                         rmit_date: result.data.rmit_date,
-                        remark: result.data.remark
+                        remark: result.data.remark,
+                        cold_stays: result.data.cold_stays
                     }));
 
                     setColdHistory(historiesWithIndex);
@@ -114,6 +117,7 @@ const PrintModal = ({ open, onClose, data }) => {
                     setColdHistory([{
                         materialIndex: 0,
                         history: response.data.history || [],
+                        history2: response.data.history2 || [],
                         qc_date: response.data.qc_date,
                         rework_date: response.data.rework_date,
                         rework_time: response.data.rework_time,
@@ -121,7 +125,8 @@ const PrintModal = ({ open, onClose, data }) => {
                         cold_to_pack_time: response.data.cold_to_pack_time,
                         cold_to_pack: response.data.cold_to_pack,
                         come_cold_date_latest: response.data.come_cold_date_latest,
-                        rmit_date: response.data.rmit_date
+                        rmit_date: response.data.rmit_date,
+                        cold_stays: response.data.cold_stays
                     }]);
                 }
 
@@ -563,6 +568,8 @@ open={open}
                                         remark: historyData?.remark
                                     }}
                                     history={materialHistory}
+                                    history2={historyData?.history2 || []}
+                                    coldStays={historyData?.cold_stays}
                                     qcDate={qcDate}
                                     reworkDate={reworkDate}
                                     reworkTime={reworkTime}
@@ -607,6 +614,8 @@ open={open}
 
                             }}
                             history={coldHistory[0]?.history || []}
+                            history2={coldHistory[0]?.history2 || []}
+                            coldStays={coldHistory[0]?.cold_stays}
                             qcDate={coldHistory[0]?.qc_date}
                             reworkDate={coldHistory[0]?.rework_date}
                             reworkTime={coldHistory[0]?.rework_time}
@@ -633,6 +642,8 @@ const MaterialItem = ({
     index,
     item,
     history,
+    history2,
+    coldStays,
     qcDate,
     reworkDate,
     reworkTime,
@@ -896,6 +907,11 @@ const MaterialItem = ({
                     <InfoItem label="จำนวนถาด" value={item.tray_count} fontSizes={fontSizes} />
                 </Box>
 
+                  {/* เวลายัด / อบ / เริ่มกด (Stuff Chunk) ต่อจากแถวจำนวนถาด — แสดงเมื่อมีข้อมูล */}
+                  <Box sx={{ mb: 0.5, fontSize: fontSizes.value.screen, '@media print': { marginBottom: '1px', fontSize: fontSizes.value.print } }}>
+                    <StuffChunkLines mappingId={item.mapping_id} mat={item.material_code || item.mat} batch={item.batch} />
+                  </Box>
+
                 {/* Time Information */}
                 <Box sx={{
                     mb: 0.5,
@@ -1049,7 +1065,7 @@ const MaterialItem = ({
                             )}
                         </Box>
                     ))
-                ) : (
+                ) : !(history2 && history2.length > 0) && (
                     <Box sx={{
                         mb: 0.5,
                         '@media print': {
@@ -1063,6 +1079,71 @@ const MaterialItem = ({
                         />
                     </Box>
                 )}
+
+                {/* ห้องเย็นใหญ่ (History.cs_come_cold_date* / cs_out_cold_date*, สูงสุด 10 รอบ) — แสดงเฉพาะเมื่อมีข้อมูล, แบบเดียวกับสลีป ColdStorage/RoomTableSupervisor/Asset/checkout/PrintModal.jsx */}
+                {history2 && history2.length > 0 && (
+                    <Box sx={{
+                        mt: 1,
+                        mb: 1,
+                        borderLeft: '3px solid #1552F0',
+                        borderRadius: '4px',
+                        backgroundColor: '#F5F8FF',
+                        padding: '6px 8px',
+                        '@media print': {
+                            marginTop: '3px',
+                            marginBottom: '3px',
+                            padding: '3px 5px',
+                            borderLeft: '2px solid #1552F0',
+                        },
+                    }}>
+                        <Typography variant="caption" sx={{
+                            color: '#1552F0',
+                            fontSize: fontSizes.label.screen,
+                            fontWeight: 'bold',
+                            display: 'block',
+                            mb: 0.5,
+                            '@media print': { fontSize: fontSizes.label.print, marginBottom: '2px' },
+                        }}>
+                            ห้องเย็นใหญ่
+                        </Typography>
+                        {history2.map((entry, idx) => (
+                            <Box key={`h2-${idx}`} sx={{
+                                mb: 0.5,
+                                pt: idx > 0 ? 0.5 : 0,
+                                borderTop: idx > 0 ? '1px dotted #ccc' : 'none',
+                                '@media print': { marginBottom: '2px', paddingTop: idx > 0 ? '2px' : 0 },
+                            }}>
+                                <InlineInfoItem
+                                    label={`เข้าห้องเย็นใหญ่${history2.length > 1 ? ` (รอบ ${entry.round})` : ''}`}
+                                    value={entry.come_date ? formatThaiDateTime(entry.come_date) + " น." : "-"}
+                                    fontSizes={fontSizes}
+                                />
+                                <InlineInfoItem
+                                    label={`ออกห้องเย็นใหญ่${history2.length > 1 ? ` (รอบ ${entry.round})` : ''}`}
+                                    value={entry.out_date ? formatThaiDateTime(entry.out_date) + " น." : "-"}
+                                    fontSizes={fontSizes}
+                                />
+                                {entry.come_date && entry.out_date && (() => {
+                                    // time in a room that does not count Delay (temp < -18) is not DCS: same rule as DBS2 (Layout/ColdStaySlip.jsx)
+                                    const dcs = roundDcs(entry.come_date, entry.out_date, coldStays);
+                                    return (
+                                        <>
+                                            <InlineInfoItem
+                                                label={`DCS ห้องเย็นใหญ่${history2.length > 1 ? ` รอบ ${entry.round}` : ''}`}
+                                                value={dcs.text || calculateDCS(entry.come_date, entry.out_date) || "-"}
+                                                fontSizes={fontSizes}
+                                            />
+                                            {dcs.skip > 0 && <InlineInfoItem label="ไม่นับ Delay (ห้อง temp < -18)" value={`${dcs.skip} นาที`} fontSizes={fontSizes} />}
+                                        </>
+                                    );
+                                })()}
+                            </Box>
+                        ))}
+                    </Box>
+                )}
+
+                {/* ห้องที่จอดจริง ตามเวลา + การย้ายห้อง (บันทึกตั้งแต่มีตาราง ColdRoomStay) */}
+                <ColdStaySlip coldStays={coldStays} fontSizes={fontSizes} Item={InlineInfoItem} />
 
 
                 {item.name_edit_prod_two && item.name_edit_prod_two !== "-" && (
@@ -1348,7 +1429,7 @@ const MaterialItem = ({
                 </Box>
             )}
             <Box sx={{ mb: 0.5, fontSize: fontSizes.value.screen, '@media print': { fontSize: fontSizes.value.print } }}>
-                <RemarkCsLine mappingId={item.mapping_id} mat={item.material_code || item.mat} batch={item.batch} />
+                <RemarkCsLine mappingId={item.mapping_id} mat={item.material_code || item.mat} batch={item.batch} stuffChunk={false} />
             </Box>
             {/* QR Code per material */}
             <Box

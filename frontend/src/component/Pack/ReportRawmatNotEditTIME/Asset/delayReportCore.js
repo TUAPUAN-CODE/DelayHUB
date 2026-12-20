@@ -2,6 +2,7 @@
 // ─────────────────────────────────────────────────────────────
 // REMAP HELPER
 // ─────────────────────────────────────────────────────────────
+import { noDcsMinutes, rowColdStays } from '../../../Sheet/Asset/coldStays.js';
 export const buildMappedRow = (row) => {
   const gid = Number(row.rm_group_id);
 
@@ -260,8 +261,9 @@ export const calcDBS2Minutes = (mapped, isSpecial) => {
 //   DBS2 = (in 1 -> out 1) + (in 2 -> out 2) + ...      DBS3 = (out 1 -> in 2) + (out 2 -> in 3) + ... + (last out -> packed)
 // so DBS1 + DBS2 + DBS3 = the whole time from "prep finished" to "packed". A stay that is still open counts up to now only on a live row (mapped._now).
 export const ROW_OF = new WeakMap(); // mapped row -> the row it was made from
-export const sortedColdStays = (mapped) => {
-  const row = ROW_OF.get(mapped);
+export const sortedColdStays = (mapped) => coldRoundsOf(ROW_OF.get(mapped));
+// ห้องเย็นเล็ก + ห้องเย็นใหญ่ ทุกรอบ เรียงตามเวลาเข้า (รอบที่เกิดก่อน = รอบ 1)
+export const coldRoundsOf = (row) => {
   if (!row) return [];
   const pairs = [
     { in: row.come_cold_date, out: row.out_cold_date },
@@ -275,12 +277,22 @@ export const sortedColdStays = (mapped) => {
   pairs.sort((a, b) => { const da = new Date(a.in); const db = new Date(b.in); return (isNaN(da) ? 1 : 0) - (isNaN(db) ? 1 : 0) || da - db; });
   return pairs;
 };
+// ช่องเข้า/ออกห้องเย็น 1 (B, C) และ 2 (D, E) ของแบบฟอร์ม F3PFPF67: รอบห้องเย็นเล็ก + ใหญ่เรียงตามเวลา (กลุ่มพิเศษ = ค่าเดิมของกลุ่มนั้น)
+export const reportColdCols = (row, mapped = getRemappedRow(row)) => {
+  if (isSpecialGroup(row)) return { B: mapped._B, C: mapped._C, D: mapped._D, E: mapped._E };
+  const [r1, r2] = coldRoundsOf(row);
+  const out = (r) => (r?.out && r.out !== '-' ? r.out : null);
+  return { B: r1?.in ?? null, C: out(r1), D: r2?.in ?? null, E: out(r2) };
+};
 export const insideColdMinutes = (mapped) => {
   let total = 0; let has = false;
+  // the time spent in a large room that does not count Delay (temp below -18 °C, backend lib/noDcsRooms.js) is taken out of the round
+  // it belongs to: row.cold_stays = the rooms the material stayed in (backend lib/coldRoomStay.js; rows from before it have none = whole round)
+  const stays = rowColdStays(ROW_OF.get(mapped));
   sortedColdStays(mapped).forEach((p) => {
     const out = p.out && p.out !== '-' ? p.out : mapped._now;
     const d = out ? calculateMinutesDifference(p.in, out) : null;
-    if (d !== null) { total += d; has = true; }
+    if (d !== null) { total += Math.max(0, d - noDcsMinutes(p.in, out, stays)); has = true; }
   });
   return has ? total : null;
 };

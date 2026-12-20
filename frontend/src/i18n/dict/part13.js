@@ -43,7 +43,7 @@ export default {
   "ส่งออก Excel {x} แถว": ["Exported {x} rows to Excel", "Excel သို့ အတန်း {x} ခု ထုတ်ယူပြီး", "បាននាំចេញ Excel {x} ជួរ"],
   "ส่งออก PDF {x} แถว{x}": ["Exported {x} rows to PDF{x}", "PDF သို့ အတန်း {x} ခု ထုတ်ယူပြီး{x}", "បាននាំចេញ PDF {x} ជួរ{x}"],
   "และบันทึกเข้าประวัติ Report แล้ว": ["and saved to the Report history", "Report မှတ်တမ်းထဲ သိမ်းပြီးပါပြီ", "ហើយបានរក្សាទុកក្នុងប្រវត្តិ Report"],
-  "Export รายงาน Delay (Excel F3PFPV04)": ["Export Delay report (Excel F3PFPV04)", "Delay အစီရင်ခံစာ ထုတ်ယူ (Excel F3PFPV04)", "នាំចេញរបាយការណ៍ Delay (Excel F3PFPV04)"],
+  "Export รายงาน Delay (Excel F3PFPF67)": ["Export Delay report (Excel F3PFPF67)", "Delay အစီရင်ခံစာ ထုတ်ယူ (Excel F3PFPF67)", "នាំចេញរបាយការណ៍ Delay (Excel F3PFPF67)"],
   "Export รายงาน Delay (PDF F3PFPF67)": ["Export Delay report (PDF F3PFPF67)", "Delay အစီရင်ခံစာ ထုတ်ယူ (PDF F3PFPF67)", "នាំចេញរបាយការណ៍ Delay (PDF F3PFPF67)"],
   "Line (กรองแถวตามไลน์)": ["Line (filter rows by line)", "Line (လိုင်းအလိုက် အတန်းစစ်ထုတ်)", "Line (ត្រងជួរតាមខ្សែ)"],
   "ทุกไลน์": ["All lines", "လိုင်းအားလုံး", "ខ្សែទាំងអស់"],

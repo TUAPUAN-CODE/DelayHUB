@@ -9,6 +9,9 @@ const API_URL = import.meta.env.VITE_API_URL;
  *   mapping_id (its HU)  ·  hu  ·  mat + batch (the SAP receive of that batch)
  * Shown as "Remark CS: …", or "Remark CS: -" when there is none.
  *
+ * The same answer carries the Stuff Chunk times of the trolley (เวลายัด / เวลาอบ / เวลาเริ่มกด, typed in the form "ใส่รถเข็น" of /prep/Sheet):
+ * every slip line prints them under the Remark CS when there are any (backend lib/stuffChunk.js).
+ *
  * The lines of a slip ask together (one GET /api/prep/remark-cs for everything asked in the same moment) and the answers are kept
  * for a minute, so a slip that renders again does not ask again.
  */
@@ -46,9 +49,10 @@ const fetchChunk = async (keys) => {
     const res = await axios.get(`${API_URL}/api/prep/remark-cs`, { params: { mapping_ids: mapping.join(","), hus: hus.join(","), keys: pairs.join(",") } });
     const d = res.data?.data || {};
     const at = Date.now();
-    mapping.forEach((id) => cache.set(`m:${id}`, { text: d.mapping?.[id] || "", hu: d.mappingHu?.[id] ?? null, at }));
-    hus.forEach((h) => cache.set(`h:${h}`, { text: d.hu?.[h] || "", at }));
-    pairs.forEach((p) => cache.set(`b:${p}`, { text: d.matBatch?.[p] || "", at }));
+    const st = d.stuff || {};
+    mapping.forEach((id) => cache.set(`m:${id}`, { text: d.mapping?.[id] || "", hu: d.mappingHu?.[id] ?? null, stuff: st.mapping?.[id] || null, at }));
+    hus.forEach((h) => cache.set(`h:${h}`, { text: d.hu?.[h] || "", stuff: st.hu?.[h] || null, at }));
+    pairs.forEach((p) => cache.set(`b:${p}`, { text: d.matBatch?.[p] || "", stuff: st.matBatch?.[p] || null, at }));
   } catch (err) {
     console.error("[RemarkCs] load error:", err);
   }
@@ -87,6 +91,75 @@ export const remarkCsText = (sources) => {
   return texts.join(" / ");
 };
 
+// ── Stuff Chunk ───────────────────────────────────────────────────────────────────────────────
+export const STUFF_CHUNK_PAIRS = [
+  { key: "stuff", label: "เวลายัด" },
+  { key: "bake", label: "เวลาอบ" },
+  { key: "press", label: "เวลาเริ่มกด" },
+];
+// "YYYY-MM-DD HH:mm" / "YYYY-MM-DDTHH:mm" -> { date: "DD/MM/YYYY", time: "HH:mm" }
+const splitStamp = (v) => {
+  const m = norm(v).match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  return m ? { date: `${m[3]}/${m[2]}/${m[1]}`, time: `${m[4]}:${m[5]}` } : null;
+};
+const rangeText = (start, end) => {
+  const s = splitStamp(start);
+  const e = splitStamp(end);
+  if (!s && !e) return "";
+  if (s && e) return s.date === e.date ? `${s.date} ${s.time} - ${e.time}` : `${s.date} ${s.time} - ${e.date} ${e.time}`;
+  return s ? `${s.date} ${s.time} - ?` : `? - ${e.date} ${e.time}`;
+};
+/**
+ * the lines to print of Stuff Chunk times: [{ label, text }] (only the pairs that have a time)
+ *   times = { stuff_start, stuff_end, bake_start, ... } (from the server) or { stuffStart, stuffEnd, ... } (the form)
+ */
+export const stuffChunkLines = (times) => {
+  if (!times) return [];
+  return STUFF_CHUNK_PAIRS
+    .map(({ key, label }) => ({ label, text: rangeText(times[`${key}_start`] ?? times[`${key}Start`], times[`${key}_end`] ?? times[`${key}End`]) }))
+    .filter((l) => l.text);
+};
+
+/** the Stuff Chunk times of these sources from what is loaded (the first source that has them) or null */
+export const stuffChunkOf = (sources) => {
+  for (const s of sources || []) {
+    const hit = keysOf(s).map((k) => cache.get(k)?.stuff).find(Boolean);
+    if (hit) return hit;
+  }
+  return null;
+};
+
+/** loads the Remark CS of these sources (with their Stuff Chunk times) and renders again when they arrive */
+const useRemarkCsLoad = (sources) => {
+  const list = sources || [];
+  const sig = JSON.stringify(list.map(keysOf));
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    loadRemarkCs(list).then(() => { if (alive) setTick((t) => t + 1); });
+    return () => { alive = false; };
+  }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
+  return list;
+};
+
+/** the Stuff Chunk lines of these sources ([] while loading / when none) — for a slip that shows them in its own rows */
+export const useStuffChunk = (sources) => stuffChunkLines(stuffChunkOf(useRemarkCsLoad(sources)));
+
+/** the Stuff Chunk times as lines "เวลายัด: …" (nothing when there are none) */
+export const StuffChunkLines = ({ sources, mappingId, hu, mat, batch, style, className }) => {
+  const lines = useStuffChunk(sources || [{ mappingId, hu, mat, batch }]);
+  if (!lines.length) return null;
+  return (
+    <>
+      {lines.map((l) => (
+        <div key={l.label} className={className ? `stuff-chunk-line ${className}` : "stuff-chunk-line"} style={{ margin: "2px 0", overflowWrap: "break-word", ...style }}>
+          <b>{l.label}:</b> {l.text}
+        </div>
+      ))}
+    </>
+  );
+};
+
 /** the Remark CS text of these sources ("" while loading / when none) — for a slip that shows it in its own row */
 export const useRemarkCs = (sources) => {
   const list = sources || [];
@@ -104,12 +177,21 @@ export const useRemarkCs = (sources) => {
  * One line "Remark CS: …" for a slip.
  *   sources = [{ mappingId, hu, mat, batch }] (a material made of several: all of them) — or the same fields as props for one source
  */
-export const RemarkCsLine = ({ sources, mappingId, hu, mat, batch, label = "Remark CS", style, className }) => {
-  const text = useRemarkCs(sources || [{ mappingId, hu, mat, batch }]);
+export const RemarkCsLine = ({ sources, mappingId, hu, mat, batch, label = "Remark CS", style, className, stuffChunk = true }) => {
+  const list = useRemarkCsLoad(sources || [{ mappingId, hu, mat, batch }]); // renders again when the answer arrives
+  const text = remarkCsText(list);
+  const stuff = stuffChunk ? stuffChunkLines(stuffChunkOf(list)) : []; // loaded by the same request as the remark
   return (
-    <div className={className ? `remark-cs-line ${className}` : "remark-cs-line"} style={{ margin: "2px 0", overflowWrap: "break-word", ...style }}>
-      <b>{label}:</b> {text || "-"}
-    </div>
+    <>
+      <div className={className ? `remark-cs-line ${className}` : "remark-cs-line"} style={{ margin: "2px 0", overflowWrap: "break-word", ...style }}>
+        <b>{label}:</b> {text || "-"}
+      </div>
+      {stuff.map((l) => (
+        <div key={l.label} className={className ? `stuff-chunk-line ${className}` : "stuff-chunk-line"} style={{ margin: "2px 0", overflowWrap: "break-word", ...style }}>
+          <b>{l.label}:</b> {l.text}
+        </div>
+      ))}
+    </>
   );
 };
 

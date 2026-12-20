@@ -8,13 +8,14 @@ const { COLD_STD_SQL } = require("../lib/coldStandard");
 const { ensureFlowColumns, flowStageOrder } = require("../lib/flowDelay");
 const { safeRollback } = require("../lib/safeRollback");
 const { verifyToken } = require("../lib/auth");
-const { getAuthMode } = require("../lib/authMiddleware");
+const { getAuthMode, activeRoleOf } = require("../lib/authMiddleware");
 const metrics = require("../lib/metrics");
 const logger = require("../lib/logger");
 const { lineageOf } = require("../lib/mappingLineage");
 const { createRedis } = require("../lib/redisClient");
 const { readFeed, KINDS: ALERT_KINDS } = require("../lib/alertFeed");
 const { ensureColdQcTables, cleanReason, MAX_REASON } = require("../lib/coldQcCheck");
+const { ensureColdRoomStay, staysColumnSql } = require("../lib/coldRoomStay");
 
 const router = express.Router();
 
@@ -73,13 +74,17 @@ const DONE_DATE_SQL = `COALESCE(${DONE_DATE_COLS.map((c) => `h.${c}`).join(", ")
 // Done table by dates: the mappings that have a History time inside the range, found first by the date columns themselves.
 // Without it SQL Server worked out the latest History row of EVERY finished mapping ever (they only grow) before it could compare the dates.
 // It never drops a row the full condition keeps: a row whose DONE_DATE_SQL is in the range has that same History column in the range.
-const DONE_RANGE_SQL = `rmm.mapping_id IN (
+// lo / hi = the bounds of the range in SQL: whole days (@date_from .. @date_to) or, with opts.window, exact times (@dt_from .. @dt_to, "today 06:00 → tomorrow 06:00")
+const DAY_BOUNDS = { lo: "@date_from", hi: "DATEADD(DAY, 1, @date_to)" };
+const WINDOW_BOUNDS = { lo: "CONVERT(DATETIME, @dt_from, 120)", hi: "CONVERT(DATETIME, @dt_to, 120)" };
+const doneRangeSql = ({ lo, hi }) => `rmm.mapping_id IN (
               SELECT hd.mapping_id FROM History hd WITH (NOLOCK)
-              WHERE ${DONE_DATE_COLS.map((c) => `(hd.${c} >= @date_from AND hd.${c} < DATEADD(DAY, 1, @date_to))`).join("\n                 OR ")}
+              WHERE ${DONE_DATE_COLS.map((c) => `(hd.${c} >= ${lo} AND hd.${c} < ${hi})`).join("\n                 OR ")}
           )`;
 
-/** opts.dated (scope "done"): the request has a date range (no text) */
+/** opts.dated (scope "done"): the request has a date range (no text) · opts.window (scope "done"): the range is @dt_from .. @dt_to ('yyyy-MM-dd HH:mm:ss' text, end not included) instead of whole days */
 const buildMappingQuery = (scope = "open", opts = {}) => {
+  const bounds = opts.window ? WINDOW_BOUNDS : DAY_BOUNDS;
   const whereSql = scope === "one" ? "WHERE rmm.mapping_id = @one_id" : scope === "ids" ? "WHERE rmm.mapping_id IN (SELECT TRY_CAST(value AS INT) FROM STRING_SPLIT(@ids, N','))" : `WHERE
         -- rows deleted by the clear / QC-delete / room-delete buttons keep a marker in stay_place / dest ("...ลบจาก...", "ห้องเย็นลบ", "ลบวัตถุดิบโดยSupQC") — not shown
         -- COLLATE Thai_100_BIN2: a LIKE '%..%' under the database collation (Thai_100_CI_AI) calls the OS string compare for every row (~10 s per column on 5e5 rows, and it is not counted as CPU); the marker is a fixed text written by the app, so a binary compare is exact and ~100x faster
@@ -116,8 +121,8 @@ const buildMappingQuery = (scope = "open", opts = {}) => {
         AND ${scope === "done" ? `
             ${DONE_SQL}
             -- dates: optional (NULL = no date filter). A text search ignores the dates (the server sends NULL dates with a text)
-            AND (@date_from IS NULL OR (${DONE_DATE_SQL} >= @date_from AND ${DONE_DATE_SQL} < DATEADD(DAY, 1, @date_to)))${opts.dated ? `
-            AND ${DONE_RANGE_SQL}` : ""}
+            AND (${opts.window ? "@dt_from" : "@date_from"} IS NULL OR (${DONE_DATE_SQL} >= ${bounds.lo} AND ${DONE_DATE_SQL} < ${bounds.hi}))${opts.dated || opts.window ? `
+            AND ${doneRangeSql(bounds)}` : ""}
             -- text search: any of the data columns of the table (same columns as the Sheet's settings)
             AND (@q = N'' OR (
                 rm.mat_name LIKE @q_like OR rm.mat LIKE @q_like OR rmg.rm_group_name LIKE @q_like
@@ -233,7 +238,7 @@ const buildMappingQuery = (scope = "open", opts = {}) => {
           WHEN 5 THEN N'Chill 6' WHEN 6 THEN N'4C' WHEN 7 THEN N'Ante' WHEN 8 THEN N'LargeRoom' END) AS cs_name,
       h.hist_id,
       ${HIST_DATES.map((c) => fmt("h", c)).join(",\n      ")},
-      ${HIST_TEXT.map((c) => `h.${c}`).join(",\n      ")}
+      ${HIST_TEXT.map((c) => `h.${c}`).join(",\n      ")}${staysColumnSql("rmm")}
   ${scope === "open" ? `FROM hbase hb
   JOIN TrolleyRMMapping rmm WITH (NOLOCK) ON rmm.mapping_id = hb.mapping_id` : "FROM TrolleyRMMapping rmm WITH (NOLOCK)"}
   JOIN RMForProd rmf WITH (NOLOCK) ON rmf.rmfp_id = rmm.rmfp_id
@@ -416,6 +421,7 @@ router.get("/sheet/rows", async (req, res) => {
       return res.status(503).json({ success: false, error: "Database unavailable" });
     }
     await ensureFlowColumns(pool); // columns of the multi-stage flows (lib/flowDelay.js)
+    await ensureColdRoomStay(pool); // rooms the material stayed in (lib/coldRoomStay.js): cold_stays for DBS2 / the room column — never throws
 
     // work-table date range (YYYY-MM-DD): open_from + open_to together, or none = everything that is still open
     const okDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || "");
@@ -467,18 +473,121 @@ router.get("/sheet/rows", async (req, res) => {
 
 // Done table: finished rows are NOT loaded with the work table. The user picks the date range (+ optional text) first, then the rows are read from the database.
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// "ดูเฉพาะวันนี้" (switch of each account on the Done page, ?today=1): the working day of the factory = 06:00 → 06:00 of the next day, Bangkok time (UTC+7, no DST).
+// Worked out here from the server clock, not from the tablet's clock (a tablet with a wrong date must not show another day).
+const BKK_OFFSET_MS = 7 * 3600000;
+const DAY_START_HOUR = 6;
+const todayWindow = (nowMs = Date.now()) => {
+  const t = new Date(nowMs + BKK_OFFSET_MS); // UTC fields of t = the wall clock in Bangkok
+  if (t.getUTCHours() < DAY_START_HOUR) t.setUTCDate(t.getUTCDate() - 1); // before 06:00 = still the working day that began yesterday
+  const day = t.toISOString().slice(0, 10);
+  const next = new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  const hh = String(DAY_START_HOUR).padStart(2, "0");
+  return { day, from: `${day} ${hh}:00:00`, to: `${next} ${hh}:00:00` };
+};
+
+// ── หน้า Setting: Role ที่ "ล็อกให้ดูหน้าดำเนินการเสร็จสิ้นได้เฉพาะวันนี้" (วันนี้ = 06:00 → 06:00 ของวันถัดไป) ──
+// เก็บใน SheetUserPrefs (user_id 0, sheet_key "done-today-roles") เป็น { roles: { "<wp_id>": true } } — Role ที่ไม่อยู่ในรายการ = เหมือนเดิม (เลือกช่วงวันที่ได้)
+// ค่าแคชในหน่วยความจำของแต่ละ worker 10 วินาที (หน้า Done เรียกทุกครั้งที่ดึงข้อมูล) — worker ที่บันทึกเห็นทันที ตัวอื่นภายใน 10 วินาที
+const DONE_TODAY_KEY = "done-today-roles";
+const DONE_TODAY_TTL_MS = 10000;
+let doneTodayCache = { at: 0, roles: {} };
+const readDoneTodayRoles = async (pool) => {
+  if (Date.now() - doneTodayCache.at < DONE_TODAY_TTL_MS) return doneTodayCache.roles;
+  const result = await withPrefsTable(pool, () => pool.request()
+    .input("user_id", sql.Int, GLOBAL_USER_ID)
+    .input("sheet_key", sql.NVarChar(50), DONE_TODAY_KEY)
+    .query("SELECT config FROM SheetUserPrefs WHERE user_id = @user_id AND sheet_key = @sheet_key"));
+  let roles = {};
+  try {
+    const parsed = JSON.parse(result.recordset[0]?.config || "{}");
+    roles = Object.fromEntries(Object.entries(parsed?.roles || {}).filter(([k, v]) => /^\d{1,4}$/.test(k) && v === true));
+  } catch (err) {
+    console.error("[Sheet] done-today-roles JSON error:", err.message);
+  }
+  doneTodayCache = { at: Date.now(), roles };
+  return roles;
+};
+// the Role the request works as (X-Active-Role when the user has it, else the Role of the account); null when the server does not know the user (AUTH_MODE off)
+const doneTodayForced = (roles, req) => {
+  const wp = activeRoleOf(req);
+  return wp !== null && wp !== undefined && roles[String(wp)] === true;
+};
+
+// GET /api/sheet/done-settings : { roles: { wp_id: true }, forced } — forced = the Role of the caller is locked to today (any logged-in user can read it: the Done page asks)
+router.get("/sheet/done-settings", async (req, res) => {
+  try {
+    const pool = await connectToDatabase();
+    if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
+    const roles = await readDoneTodayRoles(pool);
+    res.json({ success: true, data: { roles, forced: doneTodayForced(roles, req) } });
+  } catch (err) {
+    console.error("❌ [Route GET /sheet/done-settings] Error:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// PUT /api/sheet/done-settings { password, roles: { wp_id: boolean } } : replaces the list (Supervisor / Master + the Setting password)
+router.put("/sheet/done-settings", async (req, res) => {
+  const { password, roles } = req.body || {};
+  const expected = process.env.SHEET_GLOBAL_SETTING_PASSWORD;
+  if (!expected) {
+    return res.status(503).json({ success: false, error: "ยังไม่ได้ตั้งรหัส SHEET_GLOBAL_SETTING_PASSWORD ใน .env ของ backend" });
+  }
+  if (typeof password !== "string" || !samePassword(password, expected)) {
+    logger.warn("done_setting_bad_password", { id: req.id, by: req.user ? req.user.user_id : null });
+    return res.status(401).json({ success: false, error: "รหัสผ่านไม่ถูกต้อง" });
+  }
+  const entries = roles && typeof roles === "object" && !Array.isArray(roles) ? Object.entries(roles) : null;
+  if (!entries || entries.length > 100 || !entries.every(([k, v]) => /^\d{1,4}$/.test(k) && typeof v === "boolean")) {
+    return res.status(400).json({ success: false, error: "รูปแบบการตั้งค่า Role ไม่ถูกต้อง" });
+  }
+  try {
+    const pool = await connectToDatabase();
+    if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
+    const next = { roles: Object.fromEntries(entries.filter(([, v]) => v).map(([k]) => [String(Number(k)), true])) };
+    await withPrefsTable(pool, () => pool.request()
+      .input("user_id", sql.Int, GLOBAL_USER_ID)
+      .input("sheet_key", sql.NVarChar(50), DONE_TODAY_KEY)
+      .input("config", sql.NVarChar(sql.MAX), JSON.stringify(next))
+      .query(`
+        UPDATE SheetUserPrefs SET config = @config, updated_at = GETDATE()
+        WHERE user_id = @user_id AND sheet_key = @sheet_key;
+        IF @@ROWCOUNT = 0
+          INSERT INTO SheetUserPrefs (user_id, sheet_key, config) VALUES (@user_id, @sheet_key, @config);
+      `));
+    doneTodayCache = { at: Date.now(), roles: next.roles };
+    logger.info("done_setting_saved", { id: req.id, by: req.user ? req.user.user_id : null, roles: Object.keys(next.roles) });
+    res.json({ success: true, message: "บันทึกการตั้งค่าสำเร็จ", data: { roles: next.roles, forced: doneTodayForced(next.roles, req) } });
+  } catch (err) {
+    console.error("❌ [Route PUT /sheet/done-settings] Error:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.get("/sheet/done", async (req, res) => {
   try {
+    // a Role locked to today (page Setting) always gets today's working day, whatever the request says — except the Supervisor report (?report=1), which needs date ranges
+    let lockedToday = false;
+    if (String(req.query.report) !== "1") {
+      const lockPool = await connectToDatabase();
+      if (lockPool) lockedToday = doneTodayForced(await readDoneTodayRoles(lockPool), req);
+    }
     const ymd = (d) => d.toISOString().slice(0, 10);
     const q = String(req.query.q || "").trim().slice(0, 100);
+    // ?today=1: only today's working day (06:00 → 06:00), the dates of the request are ignored and a text search stays inside today
+    const today = lockedToday || String(req.query.today) === "1" ? todayWindow() : null;
     // no text: the chosen date range (default: the last 7 days). A text search ignores the dates and looks in all finished rows
     const hasDates = DATE_RE.test(req.query.date_from || "") && DATE_RE.test(req.query.date_to || "");
-    const dateTo = hasDates ? req.query.date_to : ymd(new Date());
-    const dateFrom = hasDates ? req.query.date_from : ymd(new Date(Date.now() - 7 * 86400000));
+    const dateTo = today ? today.day : hasDates ? req.query.date_to : ymd(new Date());
+    const dateFrom = today ? today.day : hasDates ? req.query.date_from : ymd(new Date(Date.now() - 7 * 86400000));
     if (dateFrom > dateTo) {
       return res.status(400).json({ success: false, error: "วันที่เริ่มต้องไม่เกินวันที่สิ้นสุด" });
     }
-    const useDates = !q;
+    const useDates = !q || !!today;
+    const queryOpts = today ? { window: true } : { dated: useDates };
+    const todayInfo = today ? { today: true, window_from: today.from, window_to: today.to } : { today: false };
     // limit=0 (or "all") = "ทั้งหมด": no cut at all (TOP of the biggest int) — the user asked for every row of the range / search
     const wantAll = String(req.query.limit) === "0" || String(req.query.limit).toLowerCase() === "all";
     const mlimit = wantAll ? 2147483647 : Math.min(Math.max(parseInt(req.query.limit, 10) || 2000, 100), 20000);
@@ -488,10 +597,13 @@ router.get("/sheet/done", async (req, res) => {
       return res.status(503).json({ success: false, error: "Database unavailable" });
     }
     await ensureFlowColumns(pool); // columns of the multi-stage flows (lib/flowDelay.js)
+    await ensureColdRoomStay(pool); // rooms the material stayed in (lib/coldRoomStay.js): cold_stays for DBS2 / the room column — never throws
     const bindDone = (request) => request
       .input("mlimit", sql.Int, mlimit)
       .input("date_from", sql.Date, useDates ? dateFrom : null)
       .input("date_to", sql.Date, useDates ? dateTo : null)
+      .input("dt_from", sql.VarChar(19), today ? today.from : null)
+      .input("dt_to", sql.VarChar(19), today ? today.to : null)
       .input("q", sql.NVarChar(100), q)
       .input("q_like", sql.NVarChar(110), `%${q.replace(/[\[%_]/g, (c) => `[${c}]`)}%`);
 
@@ -516,16 +628,17 @@ router.get("/sheet/done", async (req, res) => {
       });
       request.on("done", () => {
         finished = true;
-        res.end(`],"limit":0,"capped":false,"date_from":${JSON.stringify(useDates ? dateFrom : null)},"date_to":${JSON.stringify(useDates ? dateTo : null)},"searched_all_dates":${!useDates}}`);
+        const tail = JSON.stringify({ limit: 0, capped: false, date_from: useDates ? dateFrom : null, date_to: useDates ? dateTo : null, searched_all_dates: !useDates, ...todayInfo });
+        res.end(`],${tail.slice(1)}`);
       });
       res.on("close", () => { if (!finished) { finished = true; try { request.cancel(); } catch (_) { /* the query is already gone */ } } }); // the user left / reloaded: stop reading
-      request.query(buildMappingQuery("done", { dated: useDates }));
+      request.query(buildMappingQuery("done", queryOpts));
       return;
     }
 
-    const result = await timed("done", () => bindDone(pool.request()).query(buildMappingQuery("done", { dated: useDates })));
+    const result = await timed("done", () => bindDone(pool.request()).query(buildMappingQuery("done", queryOpts)));
 
-    res.json({ success: true, mappings: result.recordset, limit: mlimit, capped: result.recordset.length >= mlimit, date_from: useDates ? dateFrom : null, date_to: useDates ? dateTo : null, searched_all_dates: !useDates });
+    res.json({ success: true, mappings: result.recordset, limit: mlimit, capped: result.recordset.length >= mlimit, date_from: useDates ? dateFrom : null, date_to: useDates ? dateTo : null, searched_all_dates: !useDates, ...todayInfo });
   } catch (err) {
     console.error("[Route /sheet/done] Error:", err);
     res.status(500).json({ success: false, error: err.message });
@@ -542,6 +655,7 @@ router.get("/sheet/mapping", async (req, res) => {
     const pool = await connectToDatabase();
     if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
     await ensureFlowColumns(pool); // columns of the multi-stage flows (lib/flowDelay.js)
+    await ensureColdRoomStay(pool); // rooms the material stayed in (lib/coldRoomStay.js): cold_stays for DBS2 / the room column — never throws
     const r = await pool.request().input("mlimit", sql.Int, 1).input("one_id", sql.Int, id).query(buildMappingQuery("one"));
     const mapping = r.recordset[0] || null;
     if (!mapping) return res.status(404).json({ success: false, error: `ไม่พบ mapping_id ${id}` });
@@ -1813,6 +1927,7 @@ router.get("/sheet/rows-by-ids", async (req, res) => {
     const pool = await connectToDatabase();
     if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
     await ensureFlowColumns(pool); // columns of the multi-stage flows (lib/flowDelay.js)
+    await ensureColdRoomStay(pool); // rooms the material stayed in (lib/coldRoomStay.js): cold_stays for DBS2 / the room column — never throws
     const idText = ids.join(",");
     const r = await pool.request().input("mlimit", sql.Int, ids.length).input("ids", sql.NVarChar(sql.MAX), idText).query(buildMappingQuery("ids"));
     let qc = {};
@@ -1833,7 +1948,7 @@ router.get("/sheet/rows-by-ids", async (req, res) => {
   }
 });
 
-router.__queries = { buildMappingQuery, buildHuQuery, buildPlanQuery, buildMixedQuery };
+router.__queries = { buildMappingQuery, buildHuQuery, buildPlanQuery, buildMixedQuery, todayWindow };
 
 // ── ส่งแจ้งเตือน LINE ทันที (หน้า Supervisor): คำสั่งฝากไว้ใน Redis ให้ตัวส่งแจ้งเตือน (delay-alert-worker, PM2) ซึ่งเป็นคนละ process ตรวจแล้วส่งเลยไม่รอรอบ 1 ชม.
 //   POST /sheet/delay-alert/send-now → { success, id } · GET /sheet/delay-alert/status?id= → { success, state: "pending" | "done", result }

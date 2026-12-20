@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Fish, Rows3, ShoppingCart, Users, ScanEye, Timer, LogOut, Route as RouteIcon, Send, FlaskConical, ClipboardList, Truck, Beaker } from "lucide-react";
+import { Fish, Rows3, ShoppingCart, Users, ScanEye, Timer, LogOut, Route as RouteIcon, Send, FlaskConical, ClipboardList, Truck, Beaker, CheckCircle2, Settings } from "lucide-react";
 import AppSidebar from "../Layout/AppSidebar";
 
 const SidebarSup = () => {
@@ -34,6 +34,7 @@ const SidebarSup = () => {
             { name: "เคลียร์รถเข็น", href: "/sup/TrackTrolley" },
           ],
         }] : []),
+        { name: "ดำเนินการเสร็จสิ้น", icon: CheckCircle2, href: "/sup/Done" },
         { name: "พนักงาน", icon: Users, href: "/sup/TableUserPage" },
         { name: "Metal Detector", icon: ScanEye, href: "/sup/MDmanage" },
         { name: "Report", icon: Timer, href: "/sup/Report" },
@@ -43,6 +44,7 @@ const SidebarSup = () => {
         { name: "ใบสั่งผลิต (WO)", icon: ClipboardList, href: "/sup/WorkOrder" },
         { name: "ผู้ขาย / ลูกค้า", icon: Truck, href: "/sup/Supplier" },
         { name: "แจ้งเตือน LINE", icon: Send, href: "/sup/LineAlert" },
+        { name: "Setting", icon: Settings, href: "/sup/Setting" },
         { name: "ออกจากระบบ", icon: LogOut, href: "/logout" },
       ],
     },

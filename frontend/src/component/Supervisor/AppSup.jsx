@@ -37,10 +37,12 @@ const TrackTrolleyQC = lazy(() => import("./TrackTrolley/TrackTrolleyQC.jsx"));
 const TracebackPage = lazy(() => import("./Traceback/TracebackPage"));
 const ProductRecipePage = lazy(() => import("./ProductRecipe/ProductRecipePage")); // customer · market · product → formula, mixing steps, solutions, toppings + PDF of the documents it prints
 const WorkOrderPage = lazy(() => import("./WorkOrder/WorkOrderPage")); // production order (WOId) → formula, baskets x batches, solutions, weights, inspections, log
+const SettingPage = lazy(() => import("./Setting/SettingPage")); // default UI of each Role (now: ดำเนินการเสร็จสิ้น = today only) — Supervisor / Master + the Setting password
 const LineAlertPage = lazy(() => import("./LineAlert/LineAlertPage")); // send the LINE alerts now (no 1 hour wait)
 const ReportPage = lazy(() => import("./Report/ReportPage")); // one report: %Tie / Pareto / trend / table (replaces Delay %, Delay SC, Delay IP)
 const SupplierPage = lazy(() => import("./Supplier/SupplierPage")); // WISEUP: suppliers → goods receipts, incoming inspection results; customer summary
 const IngredientPage = lazy(() => import("./Ingredient/IngredientPage")); // every ingredient (WC): products that use it, what was weighed, alias / remark kept in PFCMv2
+const SheetPage = lazy(() => import("../Sheet/SheetPage")); // only its Done table (ดำเนินการเสร็จสิ้น) at /sup/Done — the in-process table stays removed for Supervisor
 
 
 // เก็บเส้นทางทั้งหมดไว้ใน Array เพื่อลดโค้ดซ้ำซ้อน
@@ -75,6 +77,7 @@ const routes = [
 
 
 { path: "/WorkplaceSelector", element: <WorkplaceSelector /> },
+{ path: "/Setting", element: <SettingPage /> },
 { path: "/WorkplacePage", element: <WorkplacePage /> },
 { path: "/TrackTrolley", element: <TrackTrolleyQC/> },
 { path: "/Report", element: <ReportPage /> },
@@ -83,6 +86,7 @@ const routes = [
 { path: "/LineAlert", element: <LineAlertPage /> },
 { path: "/Supplier", element: <SupplierPage /> },
 { path: "/Ingredient", element: <IngredientPage /> },
+{ path: "/Done", element: <SheetPage role="sup" view="done" /> },
   // // จัดการการทำงาน
   // { path: "/Table/WorkPlace", element: <TableWorkPlaceSup /> },
   // { path: "/Table/Role", element: <TableRoleSup /> },
@@ -113,7 +117,8 @@ function AppSup() {
           {["/DelayTimepercentage_tie", "/DelayTimeTrackingRM", "/TrackTrolley/inprocess"].map((p) => (
             <Route key={p} path={p} element={<Navigate to="/sup/Report" replace />} />
           ))}
-          {/* pages that were removed (the Sheet pages กำลังดำเนินการ / ดำเนินการเสร็จสิ้น, ค้นหา mapping_id and ProdRawmat too): old links go to ตารางวัตถุดิบ */}
+          {/* pages that were removed (the Sheet page กำลังดำเนินการ, ค้นหา mapping_id and ProdRawmat too): old links go to ตารางวัตถุดิบ.
+              ดำเนินการเสร็จสิ้น is back on its own address /sup/Done (Done table only); the old /sup/Sheet still goes to ตารางวัตถุดิบ */}
           {["/", "/Sheet", "/Mapping", "/ProdRawmat", "/TableMainSupv", "/TableToCold", "/HisInput", "/ipscvF", "/AddPKG", "/AddIGD", "/DelayTraking", "/import/rm/csv", "/delay/report", "/delay/report/line", "/DelayTimeTrackingRMinprocess"].map((p) => (
             <Route key={p} path={p} element={<Navigate to="/sup/Rawmat" replace />} />
           ))}

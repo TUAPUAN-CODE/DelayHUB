@@ -2,7 +2,7 @@ import { FlowNoValue } from "../../../Layout/FlowNo";
 import React, { useEffect, useState } from "react";
 import { Box, Button, Typography, Dialog, Divider, CircularProgress } from '@mui/material';
 import axios from "axios";
-import { RemarkCsLine } from "../../../Layout/RemarkCs";
+import { RemarkCsLine, StuffChunkLines } from "../../../Layout/RemarkCs";
 axios.defaults.withCredentials = true; 
 
 const API_URL = import.meta.env.VITE_API_URL;
@@ -797,7 +797,7 @@ const MaterialItem = ({
                     </>
                 )}</FlowNoValue>
                 <Box sx={{ mb: 0.5, fontSize: fontSizes.value.screen, '@media print': { marginBottom: '1px', fontSize: fontSizes.value.print } }}>
-                    <RemarkCsLine mappingId={item.mapping_id} mat={item.material_code || item.mat} batch={item.batch} />
+                    <RemarkCsLine mappingId={item.mapping_id} mat={item.material_code || item.mat} batch={item.batch} stuffChunk={false} />
                 </Box>
                 <Box sx={{
                     display: "grid",
@@ -826,6 +826,11 @@ const MaterialItem = ({
                     <InfoItem label="น้ำหนักวัตถุดิบ" value={item.weight_RM} fontSizes={fontSizes} />
                     <InfoItem label="จำนวนถาด" value={item.tray_count} fontSizes={fontSizes} />
                 </Box>
+
+                  {/* เวลายัด / อบ / เริ่มกด (Stuff Chunk) ต่อจากแถวจำนวนถาด — แสดงเมื่อมีข้อมูล */}
+                  <Box sx={{ mb: 0.5, fontSize: fontSizes.value.screen, '@media print': { marginBottom: '1px', fontSize: fontSizes.value.print } }}>
+                    <StuffChunkLines mappingId={item.mapping_id} mat={item.material_code || item.mat} batch={item.batch} />
+                  </Box>
 
                 {/* Time Information */}
                 <Box sx={{

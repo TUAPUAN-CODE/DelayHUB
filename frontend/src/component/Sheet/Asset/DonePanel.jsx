@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
-import { Alert, Box, Button, MenuItem, Paper, Select, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
+import { Alert, Box, Button, FormControlLabel, MenuItem, Paper, Select, Switch, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import DataGrid from "../../Layout/DataGrid/DataGrid";
 import { buildRows } from "./buildRows";
 import { DEFAULT_EXT } from "./ColorSettings";
@@ -10,11 +10,15 @@ import GridOnIcon from "@mui/icons-material/GridOn";
 import DoneExportDialog from "./DoneExportDialog";
 import SameCodeBatchDialog from "./SameCodeBatchDialog";
 import { SHIFT_COLUMN, shiftOf } from "./shift";
+import useGridPrefs from "../../Layout/DataGrid/useGridPrefs";
 
 const API_URL = import.meta.env.VITE_API_URL;
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const NO_TOOLS = { tools: () => [] };
 const noKey = (r) => r.__key;
+// "ดูเฉพาะวันนี้": the switch of each account (saved per user like the table settings, key below), the same on every Done page of that user
+const TODAY_PREFS_KEY = "sheet-done-today";
+const TODAY_PREFS_DEFAULT = { visible: [], ext: { todayOnly: false } };
 
 /**
  * Done table: finished rows (บรรจุเสร็จ / สำเร็จ) are not part of the work table. Pick the date range (and a text) first, press the button, and only those rows are read from the database.
@@ -35,14 +39,43 @@ const DonePanel = ({ gridKey, gridProps }) => {
   const [checkOpen, setCheckOpen] = useState(false); // ตรวจ Code/ไลน์เดียวกัน คนละ Batch (ปลา)
   const [shift, setShift] = useState("all"); // all | DS | NS — by the time packing was done (shift.jsx)
   const [gridShown, setGridShown] = useState(null); // rows the grid shows now (after its search / column filters)
+  // ON = only today's working day (06:00 → 06:00 of the next day, worked out by the server's clock): no past days, the dates are not used
+  const todayPrefs = useGridPrefs(TODAY_PREFS_KEY, TODAY_PREFS_DEFAULT);
+  // page Setting (Supervisor): a Role can be locked to today — no switch, no dates, the server also answers with today only. null = not known yet
+  const [lockedToday, setLockedToday] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const res = await axios.get(`${API_URL}/api/sheet/done-settings`);
+        if (alive) setLockedToday(!!res.data?.data?.forced);
+      } catch (err) {
+        console.error("[Sheet] Done settings error:", err);
+        if (alive) setLockedToday(false); // the setting could not be read: the page works as before
+      }
+    };
+    load();
+    return () => { alive = false; };
+  }, []);
+  const todayOnly = !!lockedToday || !!todayPrefs.ext?.todayOnly;
+  const setTodayOnly = (on) => {
+    todayPrefs.setExt({ todayOnly: on });
+    // what is on screen may be from another range: clear it, the next "ดึงข้อมูล Done" reads with the new mode
+    setMappings(null);
+    setInfo(null);
+    setGridShown(null);
+    setError("");
+  };
 
   const search = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
       // a text search ignores the dates (the server looks in all finished rows); without text the dates apply
+      // today only: the server takes today 06:00 → tomorrow 06:00 and the text search stays inside it
       const params = { q: q.trim(), limit };
-      if (from && to) { params.date_from = from; params.date_to = to; }
+      if (todayOnly) params.today = 1;
+      else if (from && to) { params.date_from = from; params.date_to = to; }
       const res = await axios.get(`${API_URL}/api/sheet/done`, { params });
       if (!res.data?.success) throw new Error(res.data?.error || "ดึงข้อมูล Done ไม่สำเร็จ");
       setGridShown(null);
@@ -54,7 +87,7 @@ const DonePanel = ({ gridKey, gridProps }) => {
     } finally {
       setLoading(false);
     }
-  }, [from, to, q, limit]);
+  }, [from, to, q, limit, todayOnly]);
 
   // a Supervisor edit (ParentComponent) asks for the same search again, once the table has been searched
   const searchRef = useRef(search);
@@ -102,17 +135,30 @@ const DonePanel = ({ gridKey, gridProps }) => {
   return (
     <Box sx={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <Paper variant="outlined" sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1.25, px: 1.5, py: 1, mb: 1, flexShrink: 0 }}>
-        <TextField size="small" type="date" label="ตั้งแต่วันที่" value={from} onChange={(e) => setFrom(e.target.value)} InputLabelProps={{ shrink: true }} sx={{ width: 160 }} />
-        <TextField size="small" type="date" label="ถึงวันที่" value={to} onChange={(e) => setTo(e.target.value)} InputLabelProps={{ shrink: true }} sx={{ width: 160 }} />
+        {!lockedToday && (
+          <FormControlLabel
+            sx={{ mr: 0.5, "& .MuiFormControlLabel-label": { fontWeight: 700, whiteSpace: "nowrap" } }}
+            control={<Switch checked={todayOnly} onChange={(e) => setTodayOnly(e.target.checked)} disabled={loading || lockedToday === null} />}
+            label="ดูเฉพาะวันนี้"
+            title="เปิด = ดูได้เฉพาะวันนี้ 06:00 ถึง 06:00 ของวันถัดไป (ย้อนหลังไม่ได้) · ปิด = เลือกช่วงวันที่ได้"
+          />
+        )}
+        {/* today only: no date range and no "today 06:00 – 06:00" label (the search box below says "วันนี้") */}
+        {!todayOnly && (
+          <>
+            <TextField size="small" type="date" label="ตั้งแต่วันที่" value={from} onChange={(e) => setFrom(e.target.value)} InputLabelProps={{ shrink: true }} sx={{ width: 160 }} />
+            <TextField size="small" type="date" label="ถึงวันที่" value={to} onChange={(e) => setTo(e.target.value)} InputLabelProps={{ shrink: true }} sx={{ width: 160 }} />
+          </>
+        )}
         <TextField
-          size="small" label="ค้นหาข้อมูลทั้งหมด" value={q} onChange={(e) => setQ(e.target.value)}
+          size="small" label={todayOnly ? "ค้นหาข้อมูลของวันนี้" : "ค้นหาข้อมูลทั้งหมด"} value={q} onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") search(); }} sx={{ width: 330 }}
         />
         <Select size="small" value={limit} onChange={(e) => setLimit(Number(e.target.value))} sx={{ width: 190 }}>
           {[500, 2000, 5000, 10000].map((n) => <MenuItem key={n} value={n}>สูงสุด {n.toLocaleString()} แถว</MenuItem>)}
           <MenuItem value={0}>ทั้งหมด (ไม่จำกัดแถว)</MenuItem>
         </Select>
-        <Button variant="contained" onClick={search} disabled={loading || (!!from && !!to && from > to)}>{loading ? "กำลังดึง..." : "ดึงข้อมูล Done"}</Button>
+        <Button variant="contained" onClick={search} disabled={loading || lockedToday === null || (!todayOnly && !!from && !!to && from > to)}>{loading ? "กำลังดึง..." : "ดึงข้อมูล Done"}</Button>
         <ToggleButtonGroup size="small" exclusive value={shift} onChange={(_, v) => { if (v) setShift(v); }} sx={{ "& .MuiToggleButton-root": { textTransform: "none", px: 1.5, fontWeight: 700 } }}>
           <ToggleButton value="all">ทุกกะ{mappings ? ` (${mappings.length})` : ""}</ToggleButton>
           <ToggleButton value="DS" title="บรรจุเสร็จ 06:00–17:30">DS{mappings ? ` (${shiftCount.DS})` : ""}</ToggleButton>
@@ -121,7 +167,7 @@ const DonePanel = ({ gridKey, gridProps }) => {
         <Box sx={{ flex: 1 }} />
         <Button variant="outlined" disabled={!shown?.length || loading} onClick={() => setCheckOpen(true)}>ตรวจ Code เดียวกัน คนละ Batch (ปลา)</Button>
         <Button variant="outlined" color="error" startIcon={<PictureAsPdfIcon />} disabled={!exportRows.length || loading} onClick={() => setExportKind("pdf")}>Export PDF รายงาน Delay</Button>
-        <Button variant="outlined" color="success" startIcon={<GridOnIcon />} disabled={!exportRows.length || loading} onClick={() => setExportKind("excel")}>Export Excel (F3PFPV04)</Button>
+        <Button variant="outlined" color="success" startIcon={<GridOnIcon />} disabled={!exportRows.length || loading} onClick={() => setExportKind("excel")}>Export Excel (F3PFPF67)</Button>
       </Paper>
       <SameCodeBatchDialog open={checkOpen} rows={shown} onClose={() => setCheckOpen(false)} />
       <DoneExportDialog open={!!exportKind} kind={exportKind} rows={exportRows} defaultDate={exportDate} onClose={() => setExportKind(null)} />
@@ -138,7 +184,9 @@ const DonePanel = ({ gridKey, gridProps }) => {
             </Paper>
           ) : mappings === null ? (
             <Paper variant="outlined" sx={{ p: 4, textAlign: "center", color: "text.secondary" }}>
-              ยังไม่ได้ดึงข้อมูล — พิมพ์คำค้น (ค้นทุกคอลัมน์ ทุกวันที่) หรือเลือกช่วงวันที่ แล้วกด "ดึงข้อมูล Done"
+              {todayOnly
+                ? "ยังไม่ได้ดึงข้อมูล — โหมดดูเฉพาะวันนี้ (06:00 ถึง 06:00 ของวันถัดไป) กด \"ดึงข้อมูล Done\""
+                : "ยังไม่ได้ดึงข้อมูล — พิมพ์คำค้น (ค้นทุกคอลัมน์ ทุกวันที่) หรือเลือกช่วงวันที่ แล้วกด \"ดึงข้อมูล Done\""}
             </Paper>
           ) : (
             <DataGrid

@@ -37,6 +37,7 @@ const formLine = (row, { core, fish, shift }) => {
   const r = { ...row, production: row.doc_no ?? row.production ?? "", detail: row.qc_detail ?? row.detail ?? "" };
   const m = core.getRemappedRow(r);
   const sp = core.isSpecialGroup(r);
+  const cold = core.reportColdCols(r, m); // ห้องเย็นเล็ก + ใหญ่ เรียงตามเวลา (เหมือน PDF / Excel)
   const mins = [core.calcDBS1Minutes(m, r), core.calcDBS2Minutes(m, sp), core.calcDBS3Minutes(m, sp), core.calcDBS4Minutes(m, sp, r)];
   const std = [r.DBS1 ?? r.dbs1, r.DBS2 ?? r.dbs2, r.DBS3 ?? r.dbs3, r.DBS4 ?? r.dbs4].map(core.parseStandardDBSToMinutes);
   const over = mins.map((v, i) => (i === 1 || i === 2) && sp ? false : std[i] !== null && v !== null && v > std[i]);
@@ -59,8 +60,8 @@ const formLine = (row, { core, fish, shift }) => {
     color: sensory(r.qc_color ?? r.color),
     odor: sensory(r.qc_odor ?? r.odor),
     texture: sensory(r.qc_texture ?? r.texture),
-    time_a: dt(m._A), time_b: dt(m._B), time_c: dt(m._C),
-    time_d: sp ? null : dt(m._D), time_e: sp ? null : dt(m._E),
+    time_a: dt(m._A), time_b: dt(cold.B), time_c: dt(cold.C),
+    time_d: sp ? null : dt(cold.D), time_e: sp ? null : dt(cold.E),
     time_f: packed,
     special: sp,
     dbs1: text[0], dbs2: text[1], dbs3: text[2], dbs4: text[3],
