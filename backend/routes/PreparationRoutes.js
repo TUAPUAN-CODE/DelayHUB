@@ -2,6 +2,7 @@ const { placeholders, bindList, toIntList, toNumber } = require("../lib/sqlParam
 const { safeRollback } = require("../lib/safeRollback");
 const { ensureRemarkCsColumn, remarkCsOf, cleanRemarkCs, currentRemarkCs, logRemarkCsChange, remarkCsByBatch } = require("../lib/remarkCs");
 const { recordLineage } = require("../lib/mappingLineage");
+const { ensureStuffChunkTable, parseStuffChunk, insertStuffChunk, stuffChunkOf } = require("../lib/stuffChunk");
 const { ensureFlowColumns } = require("../lib/flowDelay");
 const { cleanBatchAfterArray, applyBatchAfter } = require("../lib/batchAfter");
 // ช่วงวันที่จากหน้าเว็บ (YYYY-MM-DD): เลือกช่วงแล้วกรอง, ไม่เลือก = ไม่กรอง (ดูทั้งหมด)
@@ -3268,6 +3269,7 @@ router.post("/prep/manage/saveTrolleyV2", async (req, res) => {
       depositDate,
       summaryWithdrawDate,
       mat2x,   // ⬅️ เพิ่มบรรทัดนี้ — ค่าที่ user เลือกจาก dropdown ใน Modal2
+      stuffChunk, // { stuffStart, stuffEnd, bakeStart, bakeEnd, pressStart, pressEnd } — ปุ่ม Stuff Chunk ใน Modal2 (ไม่บังคับ)
     } = req.body;
 
     const effectiveDest = deliveryType === "ส่งห้องเย็นใหญ่" ? "ห้องเย็นใหญ่" : (Dest || "รอCheckin");
@@ -3321,9 +3323,18 @@ router.post("/prep/manage/saveTrolleyV2", async (req, res) => {
         }
       }
 
+      const stuff = parseStuffChunk(stuffChunk);
+      if (stuff.error) {
+        return res.status(400).json({ success: false, error: stuff.error });
+      }
+
       step("connect to database");
       pool = await connectToDatabase();
+      if (!pool) {
+        return res.status(503).json({ success: false, error: "Database unavailable" });
+      }
       await ensureFlowColumns(pool); // (before the transaction: adding a column waits for locks)
+      if (stuff.value) await ensureStuffChunkTable(pool); // (before the transaction: creating the table waits for locks)
       transaction = new sql.Transaction(pool);
 
       // 1️⃣ ตรวจสอบ trolley
@@ -3688,6 +3699,15 @@ router.post("/prep/manage/saveTrolleyV2", async (req, res) => {
 
       const insertedHistory = historyInsertResult?.recordset?.[0] || null;
       console.log("[saveTrolleyV2] ✓ Inserted History row:", insertedHistory);
+
+      // 1️⃣2️⃣.1 เวลา Stuff Chunk (เวลายัด / อบ / เริ่มกด) — แสดงในทุกสลีป (lib/stuffChunk.js)
+      if (stuff.value) {
+        step("insert StuffChunkTime");
+        await insertStuffChunk(transaction, {
+          mappingId: mapping_id, hu: h.hu, mat, batches: batchAfterArray, value: stuff.value,
+          by: req.user?.username || recorder || null,
+        });
+      }
 
       // 1️⃣3️⃣ Commit
       step("commit transaction");
@@ -9414,7 +9434,15 @@ router.post("/prep/timestamp-ck/start", async (req, res) => {
     try {
       const pool = await connectToDatabase();
       if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
-      const data = await remarkCsOf(pool, { mappingIds: req.query.mapping_ids, hus: req.query.hus, keys: req.query.keys });
+      const q = { mappingIds: req.query.mapping_ids, hus: req.query.hus, keys: req.query.keys };
+      const data = await remarkCsOf(pool, q);
+      // เวลา Stuff Chunk ของรถเข็นพิมพ์ในบรรทัดเดียวกับ Remark CS ของสลีป — อ่านไม่ได้ก็ยังคืน Remark CS
+      try {
+        data.stuff = await stuffChunkOf(pool, q);
+      } catch (err) {
+        console.error("❌ [Route GET /prep/remark-cs] Stuff Chunk error:", err.message);
+        data.stuff = { mapping: {}, hu: {}, matBatch: {} };
+      }
       res.json({ success: true, data });
     } catch (err) {
       console.error("❌ [Route GET /prep/remark-cs] Error:", err);
