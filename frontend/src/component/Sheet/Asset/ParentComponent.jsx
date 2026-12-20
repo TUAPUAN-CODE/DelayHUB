@@ -43,7 +43,7 @@ const MIX_TABS = [{ key: "mix", label: "ผสมจาก", render: (row) => <M
 import EditCellDialog, { canEditColumn } from "./EditCellDialog";
 import { prepareSheetRows } from "./prepareRows";
 import useHuStamps from "./useHuStamps";
-import { columnsForRole, defaultVisible, GROUPS } from "./columns";
+import { ALL_ROLE_COLUMNS, columnsForRole, defaultVisible, GROUPS } from "./columns";
 import { buildRows, statusOf, setStatusRole } from "./buildRows";
 import StatusOrderSettings, { fullStatusOrder } from "./StatusOrderSettings";
 import StatusStyleSettings, { statusLook } from "./StatusStyleSettings";
@@ -124,6 +124,8 @@ const CS2_DEST = ["ห้องเย็นใหญ่", "เข้าห้อ
 const IN_COLD = new Set(["อยู่ในห้องเย็น", "อยู่ในห้องเย็นใหญ่"]);
 // columns every account of the Role sees, also accounts that saved their columns before (added once, can be hidden again — useGridPrefs)
 const ENSURE_VISIBLE = { pack: [{ key: "w_total", after: "status" }, { key: "t_kg", after: "w_total" }] };
+// + ห้องเย็น (รอบ 1–3) และ DBS (Delay) ทั้งกลุ่ม ให้ทุก Role / ทุกบัญชี (columns.jsx ALL_ROLE_COLUMNS)
+const ensureFor = (role) => [...(ENSURE_VISIBLE[role] || []), ...ALL_ROLE_COLUMNS.map((key) => ({ key }))];
 const PREP_STAMPS = { receive: ModalStampReceive, boil: ModalStampBoil, return: ModalStampReturn };
 // /ColdStorages HU stamps: เริ่มละลาย = ฟ้า, ละลายเสร็จ = แดง, จ่ายลงไลน์ (ส่งลงไลน์) = เขียว (row buttons and the scan buttons on the toolbar)
 const STAMP_COLOR = { start: "#0288D1", end: "#D32F2F", dispatch: "#2E7D32" };
@@ -223,6 +225,7 @@ const ParentComponent = ({ role, view = "work" }) => {
 
   const columns = useMemo(() => columnsForRole(role), [role]);
   const defVisible = useMemo(() => defaultVisible(role), [role]);
+  const ensureForRole = useMemo(() => ensureFor(role), [role]);
 
   const huRef = useRef([]);
   const revRef = useRef("");        // rev (signature) of the data on screen: the server answers "unchanged" when it still matches
@@ -745,7 +748,7 @@ const ParentComponent = ({ role, view = "work" }) => {
     { key: "statusStyle", label: "ชื่อและสีสถานะ", node: <StatusStyleSettings settings={globalSettings} defaults={statusDefaults} onSaved={setGlobalSettings} /> },
     { key: "rowColors", label: "สีแถวเขียวเหลืองแดง", node: <RowColorSettings settings={globalSettings} onSaved={setGlobalSettings} /> },
   ], [lineNames, globalOrder, globalSettings, statusDefaults]);
-  const sharedGrid = { detailTabs: MIX_TABS, rowPalette: globalSettings.rowColors, columns, groups: GROUPS, defaultVisible: defVisible, prepareRows: prepareSheetRows, colorSettings: settingPages, onCellEdit: editMode ? openCellEdit : undefined, ensureVisible: ENSURE_VISIBLE[role], columnOrder: "registry" };
+  const sharedGrid = { detailTabs: MIX_TABS, rowPalette: globalSettings.rowColors, columns, groups: GROUPS, defaultVisible: defVisible, prepareRows: prepareSheetRows, colorSettings: settingPages, onCellEdit: editMode ? openCellEdit : undefined, ensureVisible: ensureForRole, columnOrder: "registry" };
 
   return (
     <div style={{ height: "100%", minHeight: 0, display: "flex", flexDirection: "column" }}>

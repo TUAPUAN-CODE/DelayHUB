@@ -230,8 +230,10 @@ COLUMNS.forEach((c) => { if (c.kind === "data" && EDITABLE.has(c.key)) c.editabl
 export const columnsForRole = (role) => COLUMNS.filter((c) => (!c.roles || c.roles.includes(role)) && (c.kind !== "tool" || c.key === "t_kg"));
 
 const INFO = ["hu", "tro_id", "batch", "mat_name", "code", "weight_RM", "rm_status", "dest", "cs_name", "slot_id"];
-const DBS = ["DBS1", "DBS2", "DBS3", "DBS4"];
 const FIXED = ["status", "mapping_id"];
+// Every Role and every account sees these two groups whole: ห้องเย็น (รอบ 1–3) + DBS (Delay) — added once also to accounts that saved
+// their columns before (ParentComponent ENSURE_VISIBLE → useGridPrefs); an account can still hide them afterwards
+export const ALL_ROLE_COLUMNS = COLUMNS.filter((c) => c.group === "cs1" || c.group === "dbs").map((c) => c.key);
 
 const TOOLS = { prep: ["t_pstamp", "t_rework", "t_mix"], qc: ["t_qc"], cs1: ["t_cs1"], cs2: ["t_stamp", "t_cs2"], pack: ["t_qc", "t_cart", "t_send", "w_total", "t_kg", "t_edit", "t_confirm", "t_checkin"], sup: [] };
 const TIMES = {
@@ -246,7 +248,7 @@ const TIMES = {
 /** columns shown the first time an account opens the sheet (the account can change them with the settings button) */
 export const defaultVisible = (role) => {
   const info = role === "pack" ? INFO.filter((k) => k !== "weight_RM") : INFO; // Pack has its own "น้ำหนัก" tool column
-  const pick = new Set([...FIXED, ...(TOOLS[role] || []), ...info, ...(TIMES[role] || []), ...(role === "cs1" ? ["DBS1", "DBS2"] : DBS)]);
+  const pick = new Set([...FIXED, ...(TOOLS[role] || []), ...info, ...(TIMES[role] || []), ...ALL_ROLE_COLUMNS]);
   return columnsForRole(role).filter((c) => pick.has(c.key)).map((c) => c.key);
 };
 
