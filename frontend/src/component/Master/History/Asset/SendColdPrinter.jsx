@@ -3,6 +3,7 @@ import { Box, Button, Typography, Dialog } from '@mui/material';
 import PrintIcon from '@mui/icons-material/Print';
 import CancelIcon from '@mui/icons-material/CancelOutlined';
 import AcUnitIcon from '@mui/icons-material/AcUnit';
+import { StuffChunkLines } from "../../../Layout/RemarkCs";
 
 const SendColdPrinter = ({ open, onClose, data, status }) => {
     console.log("SendColdPrinter data:", data);
@@ -540,6 +541,7 @@ const SendColdPrinter = ({ open, onClose, data, status }) => {
                                                                         highlight={true}
                                                                     />
                                                                 )}
+                                                            <Box sx={REMARK_CS_SX}><StuffChunkLines mappingId={material.mapping_id} hu={material.hu} mat={material.mat} batch={[material.batch, material.batch_after].filter(Boolean).join(",")} /></Box>
                                                                 <InfoRow label="จุดหมายปลายทาง" value={material.dest || "ห้องเย็น"} highlight={true} />
                                                             </Box>
 
@@ -786,6 +788,7 @@ const SendColdPrinter = ({ open, onClose, data, status }) => {
                                                                 highlight={true}
                                                             />
                                                         )}
+                                                    <Box sx={REMARK_CS_SX}><StuffChunkLines mappingId={material.mapping_id} hu={material.hu} mat={material.mat} batch={[material.batch, material.batch_after].filter(Boolean).join(",")} /></Box>
                                                         <InfoRow label="จุดหมายปลายทาง" value={material.dest || "ห้องเย็น"} highlight={true} />
                                                     </Box>
 
@@ -1058,3 +1061,4 @@ const InfoRow = ({ label, value, indent = false, highlight = false }) => {
 };
 
 export default SendColdPrinter;
+const REMARK_CS_SX = { color: "#464646", fontSize: "20px", mb: 0.5, "@media print": { fontSize: "12px", mb: 0.2 } };

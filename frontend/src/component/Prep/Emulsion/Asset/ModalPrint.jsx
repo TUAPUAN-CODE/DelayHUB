@@ -3,7 +3,7 @@ import React, { useEffect } from "react";
 import { Box, Button, Typography, Dialog } from '@mui/material';
 import PrintIcon from "@mui/icons-material/Print";
 import CancelIcon from "@mui/icons-material/CancelOutlined";
-import { RemarkCsLine } from "../../../Layout/RemarkCs";
+import { RemarkCsLine, StuffChunkLines } from "../../../Layout/RemarkCs";
 
 const ModalPrint = ({ open, onClose, rowData }) => {
   useEffect(() => {
@@ -451,7 +451,7 @@ const ModalPrint = ({ open, onClose, rowData }) => {
               margin: '2px 0',
             },
           }}>
-            <RemarkCsLine mappingId={rowData?.mapping_id} mat={rowData?.mat} batch={rowData?.batch || rowData?.batch_after} style={{ margin: 0 }} />
+            <RemarkCsLine mappingId={rowData?.mapping_id} mat={rowData?.mat} batch={rowData?.batch || rowData?.batch_after} stuffChunk={false} style={{ margin: 0 }} />
           </Box>
 
           <Typography variant="h6" className="print-text" sx={{
@@ -516,6 +516,16 @@ const ModalPrint = ({ open, onClose, rowData }) => {
           }}>
             จำนวนถาด : {rowData?.tray_count || "ไม่มีข้อมูล"} ถาด | น้ำหนักสุทธิ : {rowData?.weight_RM || "ไม่มีข้อมูล"} กิโลกรัม
           </Typography>
+
+          {/* เวลายัด / อบ / เริ่มกด (Stuff Chunk) ต่อจากแถวจำนวนถาด | น้ำหนักสุทธิ — แสดงเมื่อมีข้อมูล */}
+          <Box sx={{
+            color: "#464646",
+            fontSize: "22px",
+            margin: "10px",
+            '@media print': { fontSize: '10px', margin: '2px 0' },
+          }}>
+            <StuffChunkLines mappingId={rowData?.mapping_id} mat={rowData?.mat} batch={rowData?.batch || rowData?.batch_after} style={{ margin: 0 }} />
+          </Box>
 
           <Typography variant="h6" className="print-text" sx={{
             color: "#464646",

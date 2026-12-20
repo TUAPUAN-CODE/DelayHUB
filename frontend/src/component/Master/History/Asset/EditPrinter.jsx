@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { Box, Button, Typography, Dialog } from '@mui/material';
 import PrintIcon from '@mui/icons-material/Print';
 import CancelIcon from '@mui/icons-material/CancelOutlined';
+import { StuffChunkLines } from "../../../Layout/RemarkCs";
 
 const EditPrinter = ({ open, onClose, data, status }) => {
     console.log("EditPrinter data:", data);
@@ -531,6 +532,7 @@ const EditPrinter = ({ open, onClose, data, status }) => {
                                                                     value={`${parseFloat(material.weight_RM).toFixed(2)} กิโลกรัม`}
                                                                 />
                                                             )}
+                                                        <Box sx={REMARK_CS_SX}><StuffChunkLines mappingId={material.mapping_id} hu={material.hu} mat={material.mat} batch={[material.batch, material.batch_after].filter(Boolean).join(",")} /></Box>
                                                             <InfoRow label="จุดหมายปลายทาง" value={material.dest || "ไม่มีข้อมูล"} />
 
                                                             {/* ข้อมูล QC ของวัตถุดิบ */}
@@ -733,6 +735,7 @@ const EditPrinter = ({ open, onClose, data, status }) => {
                                                             value={`${parseFloat(material.weight_RM).toFixed(2)} กิโลกรัม`}
                                                         />
                                                     )}
+                                                <Box sx={REMARK_CS_SX}><StuffChunkLines mappingId={material.mapping_id} hu={material.hu} mat={material.mat} batch={[material.batch, material.batch_after].filter(Boolean).join(",")} /></Box>
                                                     <InfoRow label="จุดหมายปลายทาง" value={material.dest || "ไม่มีข้อมูล"} />
 
                                                     {/* ข้อมูล QC ของวัตถุดิบ */}
@@ -962,3 +965,4 @@ const InfoRow = ({ label, value, indent = false, highlight = false }) => {
 };
 
 export default EditPrinter;
+const REMARK_CS_SX = { color: "#464646", fontSize: "20px", mb: 0.5, "@media print": { fontSize: "12px", mb: 0.2 } };
