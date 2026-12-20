@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
-import { Alert, Box, Button, Chip, FormControlLabel, MenuItem, Paper, Select, Switch, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
+import { Alert, Box, Button, FormControlLabel, MenuItem, Paper, Select, Switch, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import DataGrid from "../../Layout/DataGrid/DataGrid";
 import { buildRows } from "./buildRows";
 import { DEFAULT_EXT } from "./ColorSettings";
@@ -19,8 +19,6 @@ const noKey = (r) => r.__key;
 // "ดูเฉพาะวันนี้": the switch of each account (saved per user like the table settings, key below), the same on every Done page of that user
 const TODAY_PREFS_KEY = "sheet-done-today";
 const TODAY_PREFS_DEFAULT = { visible: [], ext: { todayOnly: false } };
-// "2026-12-18 06:00:00" -> "18/12/2026 06:00"
-const dmyHm = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(v || ""); return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}` : ""; };
 
 /**
  * Done table: finished rows (บรรจุเสร็จ / สำเร็จ) are not part of the work table. Pick the date range (and a text) first, press the button, and only those rows are read from the database.
@@ -82,7 +80,7 @@ const DonePanel = ({ gridKey, gridProps }) => {
       if (!res.data?.success) throw new Error(res.data?.error || "ดึงข้อมูล Done ไม่สำเร็จ");
       setGridShown(null);
       setMappings(res.data.mappings || []);
-      setInfo({ capped: !!res.data.capped, limit: res.data.limit, from: res.data.date_from, to: res.data.date_to, today: !!res.data.today, windowFrom: res.data.window_from, windowTo: res.data.window_to });
+      setInfo({ capped: !!res.data.capped, limit: res.data.limit, from: res.data.date_from, to: res.data.date_to });
     } catch (err) {
       console.error("[Sheet] Done search error:", err);
       setError(err.response?.data?.error || err.message || "ดึงข้อมูล Done ไม่สำเร็จ");
@@ -145,13 +143,8 @@ const DonePanel = ({ gridKey, gridProps }) => {
             title="เปิด = ดูได้เฉพาะวันนี้ 06:00 ถึง 06:00 ของวันถัดไป (ย้อนหลังไม่ได้) · ปิด = เลือกช่วงวันที่ได้"
           />
         )}
-        {todayOnly ? (
-          <Chip
-            color="primary" variant="outlined" sx={{ fontWeight: 600 }}
-            title={lockedToday ? "Role นี้ถูกตั้งค่าให้ดูได้เฉพาะวันนี้ (หน้า Setting)" : undefined}
-            label={info?.today && info.windowFrom ? `วันนี้ ${dmyHm(info.windowFrom)} – ${dmyHm(info.windowTo)}` : "วันนี้ 06:00 – 06:00 ของวันถัดไป"}
-          />
-        ) : (
+        {/* today only: no date range and no "today 06:00 – 06:00" label (the search box below says "วันนี้") */}
+        {!todayOnly && (
           <>
             <TextField size="small" type="date" label="ตั้งแต่วันที่" value={from} onChange={(e) => setFrom(e.target.value)} InputLabelProps={{ shrink: true }} sx={{ width: 160 }} />
             <TextField size="small" type="date" label="ถึงวันที่" value={to} onChange={(e) => setTo(e.target.value)} InputLabelProps={{ shrink: true }} sx={{ width: 160 }} />
