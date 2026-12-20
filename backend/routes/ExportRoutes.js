@@ -18,6 +18,7 @@ const { buildMappingQuery } = require("./SheetRoutes");
 const { toFormLines } = require("../lib/delayExport");
 const { ensureColdQcTables } = require("../lib/coldQcCheck");
 const { fetchColdQc } = require("../lib/coldQcExport");
+const { ensureColdRoomStay } = require("../lib/coldRoomStay");
 
 const router = express.Router();
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -65,6 +66,7 @@ router.get("/export/cold-qc", guard, async (req, res) => {
     const pool = await connectToDatabase();
     if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
     await ensureColdQcTables(pool);
+    await ensureColdRoomStay(pool);
     const rows = await fetchColdQc(pool, range.dateFrom, range.dateTo);
     res.json({ success: true, generated_at: new Date().toISOString(), date_from: range.dateFrom, date_to: range.dateTo, count: rows.length, rows });
   } catch (err) {
@@ -86,6 +88,7 @@ router.get("/export/f3pfpf67", guard, async (req, res) => {
     const pool = await connectToDatabase();
     if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
     await ensureFlowColumns(pool);
+    await ensureColdRoomStay(pool); // cold_stays: DBS2 without the time in rooms that do not count (lib/coldRoomStay.js)
     const result = await pool.request()
       .input("mlimit", sql.Int, 2147483647)
       .input("date_from", sql.Date, dateFrom)

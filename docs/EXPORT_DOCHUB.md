@@ -22,6 +22,7 @@ DocHUB ดึงแถวที่ **บรรจุเสร็จ** ของ 
 - คำขอช่วงเดียวกันภายใน 5 นาทีใช้ผลเดิม
 - ค่าทุกช่องของแบบฟอร์มคำนวณด้วยไฟล์เดียวกับหน้าเว็บ (`delayReportCore.js`, `fishBatch.js` → Remark, `shiftTime.js` → กะ / วันทำงาน) ผ่าน `lib/delayExport.js`
   → ตัวเลขตรงกับ PDF / Excel ที่ออกจากหน้าดำเนินการเสร็จสิ้นเสมอ (แก้สูตรที่หน้าเว็บ = API เปลี่ยนตาม)
+- DBS2 / `dcs_h` ไม่นับเวลาที่วัตถุดิบจอดในห้องเย็นใหญ่ที่ไม่คุม Delay (temp < -18 °C, `lib/noDcsRooms.js`) ตามห้องที่บันทึกใน `ColdRoomStay`; `remark` ต่อท้ายด้วยห้องที่จอด / การย้ายห้อง ("ห้องเย็น: Chill 4 13:00–14:00 → … (ไม่นับ Delay)") และเวลาเข้า–ออกห้องเย็นที่แบบฟอร์มไม่มีช่อง
 
 แต่ละแถว: `mapping_id` (คีย์) · `work_day` · `shift` · `line` · `code` · `production` · `mat` · `mat_name` · `batch` · `weight` · `group_no` ·
 `prep_date` · `hist` · `color` / `odor` / `texture` · `time_a` … `time_f` (เตรียมเสร็จ / เข้า–ออกห้องเย็น 1, 2 / บรรจุเสร็จ) · `special` ·

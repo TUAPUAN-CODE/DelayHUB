@@ -1,6 +1,7 @@
 // Fish raw materials (RawMatType.rm_type_id): ปลา 3 · ไข่ปลา 38/39 · เศษทูน่า 2X 45 · ปลาทูน่า 67/100 · ปลาแกะ 68 · ปลาสดสับ/เครื่องในปลา 69
 // · เลือดทูน่า/เศษทูน่า 70 · MDM/CCM/เครื่องในปลา 71/72 · ปลาข้าวสาร/ปลากะตัก 80 · Tuna scrap 112
 import { shiftOf, workDayOf } from "./shiftTime.js";
+import { coldRemark } from "./coldStays.js";
 
 export const FISH_TYPE_IDS = new Set([3, 38, 39, 45, 67, 68, 69, 70, 71, 72, 80, 100, 112]);
 
@@ -11,13 +12,14 @@ const clean = (v) => String(v ?? "").trim();
 /**
  * Remark of the Delay report (PDF F3PFPF67 / Excel F3PFPV04): a fish row gets its starting batch ("Batch ตั้งต้น: …") in front of the typed remark.
  * Rows without batch_before (other pages) and non-fish rows keep the remark as it was.
+ * Then the cold-room times the form has no column for (coldStays.js coldRemark).
  */
 export const reportRemark = (row) => {
   const remark = clean(row?.remark_dalay);
   const origin = clean(row?.batch_before);
-  if (!origin || !isFishRow(row)) return remark;
-  const tag = `Batch ตั้งต้น: ${origin}`;
-  return remark ? `${tag} · ${remark}` : tag;
+  const tag = origin && isFishRow(row) ? `Batch ตั้งต้น: ${origin}` : "";
+  // + the cold-room times the form has no column for (rooms / moves / round 3 / large room — coldStays.js coldRemark)
+  return [tag, remark, coldRemark(row)].filter(Boolean).join(" · ");
 };
 
 /**

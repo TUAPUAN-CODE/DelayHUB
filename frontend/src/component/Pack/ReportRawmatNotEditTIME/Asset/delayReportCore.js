@@ -2,6 +2,7 @@
 // ─────────────────────────────────────────────────────────────
 // REMAP HELPER
 // ─────────────────────────────────────────────────────────────
+import { noDcsMinutes, rowColdStays } from '../../../Sheet/Asset/coldStays.js';
 export const buildMappedRow = (row) => {
   const gid = Number(row.rm_group_id);
 
@@ -277,10 +278,13 @@ export const sortedColdStays = (mapped) => {
 };
 export const insideColdMinutes = (mapped) => {
   let total = 0; let has = false;
+  // the time spent in a large room that does not count Delay (temp below -18 °C, backend lib/noDcsRooms.js) is taken out of the round
+  // it belongs to: row.cold_stays = the rooms the material stayed in (backend lib/coldRoomStay.js; rows from before it have none = whole round)
+  const stays = rowColdStays(ROW_OF.get(mapped));
   sortedColdStays(mapped).forEach((p) => {
     const out = p.out && p.out !== '-' ? p.out : mapped._now;
     const d = out ? calculateMinutesDifference(p.in, out) : null;
-    if (d !== null) { total += d; has = true; }
+    if (d !== null) { total += Math.max(0, d - noDcsMinutes(p.in, out, stays)); has = true; }
   });
   return has ? total : null;
 };

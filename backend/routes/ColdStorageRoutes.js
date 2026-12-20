@@ -3,6 +3,7 @@ const { recordLineage } = require("../lib/mappingLineage");
 const { COLD_STD_SQL, COLD_TIME_SQL } = require("../lib/coldStandard");
 const { fillQcGeneralRemark } = require("../lib/qcGeneralRemark");
 const { isLargeRoom, isNoDcsRoom, coldTimeAfterMove } = require("../lib/noDcsRooms");
+const { fetchStaysJson } = require("../lib/coldRoomStay");
 module.exports = (io) => {
     const express = require("express");
     const { connectToDatabase } = require("../database/db");
@@ -3281,7 +3282,9 @@ router.get("/coldstorage/history/:mapping_id", async (req, res) => {
                 mix_time: historyData.mix_time,
                 cold_to_pack_time: historyData.cold_to_pack_time,
                 cold_to_pack: historyData.cold_to_pack,
-                summary_withdraw_date: historyData.summary_withdraw_date
+                summary_withdraw_date: historyData.summary_withdraw_date,
+                // rooms the material stayed in, with the moves (lib/coldRoomStay.js) — printed on the slip
+                cold_stays: await fetchStaysJson(pool, mapping_id)
             });
 
             debugLog("send body history:", historyEntries);
@@ -3426,7 +3429,9 @@ router.get("/coldstorage/history/test/:mapping_id", async (req, res) => {
                 come_cold_date_latest: historyData.come_cold_date_latest,
                 rmit_date: historyData.rmit_date,
                 remark: historyData.remark,
-                summary_withdraw_date: historyData.summary_withdraw_date
+                summary_withdraw_date: historyData.summary_withdraw_date,
+                // rooms the material stayed in, with the moves (lib/coldRoomStay.js) — printed on the slip
+                cold_stays: await fetchStaysJson(pool, mapping_id)
             });
 
             debugLog("send body history:", historyEntries);

@@ -2,6 +2,7 @@
 // Time columns use the DB field name as key, so a HU (SAP_Receive) and a mapping (History) fill the same column.
 // Tool columns (kind: 'tool') are the actions of each Role; they are chosen in the column settings just like data columns.
 import { Button, IconButton, Tooltip } from "@mui/material";
+import { roomMoveCount, rowColdStays, staysText } from "./coldStays.js";
 
 export const GROUPS = [
   { key: "tool", label: "เครื่องมือ", color: "#0F3FC4" },
@@ -164,6 +165,9 @@ export const COLUMNS = [
   t("cs_out_cold_date_three", "ออกห้องเย็นใหญ่ 3", "cs2"),
   t("cs_come_cold_date_four", "เข้าห้องเย็นใหญ่ 4", "cs2"),
   t("cs_out_cold_date_four", "ออกห้องเย็นใหญ่ 4", "cs2"),
+  // ห้องที่จอดจริงตามเวลา (ทุกห้องเย็น, รวมการย้ายห้อง) — backend lib/coldRoomStay.js; "(ไม่นับ Delay)" = ห้อง temp < -18 ที่ DBS2 ไม่นับ
+  x("cold_rooms", "ห้องที่จอด / ย้ายห้อง", "cs2", 320, { get: (r) => staysText(rowColdStays(r)) || null }),
+  x("cold_moves", "ย้ายห้อง (ครั้ง)", "cs2", 90, { type: "number", align: "right", get: (r) => { const s = rowColdStays(r); return s.length ? roomMoveCount(s) : null; } }),
   // HU (SAP)
   t("withdraw_date", "เบิก / จ่ายลงไลน์ 1", "sap"),
   t("start_defrost_date", "เริ่มละลาย 1", "sap"),
@@ -231,9 +235,9 @@ export const columnsForRole = (role) => COLUMNS.filter((c) => (!c.roles || c.rol
 
 const INFO = ["hu", "tro_id", "batch", "mat_name", "code", "weight_RM", "rm_status", "dest", "cs_name", "slot_id"];
 const FIXED = ["status", "mapping_id"];
-// Every Role and every account sees these two groups whole: ห้องเย็น (รอบ 1–3) + DBS (Delay) — added once also to accounts that saved
+// Every Role and every account sees these two groups whole: ห้องเย็น (รอบ 1–3) + DBS (Delay), and the rooms / moves of the cold rooms — added once also to accounts that saved
 // their columns before (ParentComponent ENSURE_VISIBLE → useGridPrefs); an account can still hide them afterwards
-export const ALL_ROLE_COLUMNS = COLUMNS.filter((c) => c.group === "cs1" || c.group === "dbs").map((c) => c.key);
+export const ALL_ROLE_COLUMNS = [...COLUMNS.filter((c) => c.group === "cs1" || c.group === "dbs").map((c) => c.key), "cold_rooms", "cold_moves"];
 
 const TOOLS = { prep: ["t_pstamp", "t_rework", "t_mix"], qc: ["t_qc"], cs1: ["t_cs1"], cs2: ["t_stamp", "t_cs2"], pack: ["t_qc", "t_cart", "t_send", "w_total", "t_kg", "t_edit", "t_confirm", "t_checkin"], sup: [] };
 const TIMES = {
