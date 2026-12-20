@@ -49,7 +49,7 @@ const ReportPage = () => {
     try {
       let res;
       if (source === "done") {
-        res = await axios.get(`${API_URL}/api/sheet/done`, { params: { date_from: from, date_to: to, q: q.trim(), limit } });
+        res = await axios.get(`${API_URL}/api/sheet/done`, { params: { date_from: from, date_to: to, q: q.trim(), limit, report: 1 } });
       } else {
         res = await axios.get(`${API_URL}/api/sheet/rows`, { params: { days: 1, limit: 100, mlimit: limit, open_from: from, open_to: to } });
       }

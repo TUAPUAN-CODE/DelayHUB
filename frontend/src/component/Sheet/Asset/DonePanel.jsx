@@ -43,7 +43,23 @@ const DonePanel = ({ gridKey, gridProps }) => {
   const [gridShown, setGridShown] = useState(null); // rows the grid shows now (after its search / column filters)
   // ON = only today's working day (06:00 → 06:00 of the next day, worked out by the server's clock): no past days, the dates are not used
   const todayPrefs = useGridPrefs(TODAY_PREFS_KEY, TODAY_PREFS_DEFAULT);
-  const todayOnly = !!todayPrefs.ext?.todayOnly;
+  // page Setting (Supervisor): a Role can be locked to today — no switch, no dates, the server also answers with today only. null = not known yet
+  const [lockedToday, setLockedToday] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const res = await axios.get(`${API_URL}/api/sheet/done-settings`);
+        if (alive) setLockedToday(!!res.data?.data?.forced);
+      } catch (err) {
+        console.error("[Sheet] Done settings error:", err);
+        if (alive) setLockedToday(false); // the setting could not be read: the page works as before
+      }
+    };
+    load();
+    return () => { alive = false; };
+  }, []);
+  const todayOnly = !!lockedToday || !!todayPrefs.ext?.todayOnly;
   const setTodayOnly = (on) => {
     todayPrefs.setExt({ todayOnly: on });
     // what is on screen may be from another range: clear it, the next "ดึงข้อมูล Done" reads with the new mode
@@ -121,15 +137,18 @@ const DonePanel = ({ gridKey, gridProps }) => {
   return (
     <Box sx={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <Paper variant="outlined" sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1.25, px: 1.5, py: 1, mb: 1, flexShrink: 0 }}>
-        <FormControlLabel
-          sx={{ mr: 0.5, "& .MuiFormControlLabel-label": { fontWeight: 700, whiteSpace: "nowrap" } }}
-          control={<Switch checked={todayOnly} onChange={(e) => setTodayOnly(e.target.checked)} disabled={loading} />}
-          label="ดูเฉพาะวันนี้"
-          title="เปิด = ดูได้เฉพาะวันนี้ 06:00 ถึง 06:00 ของวันถัดไป (ย้อนหลังไม่ได้) · ปิด = เลือกช่วงวันที่ได้"
-        />
+        {!lockedToday && (
+          <FormControlLabel
+            sx={{ mr: 0.5, "& .MuiFormControlLabel-label": { fontWeight: 700, whiteSpace: "nowrap" } }}
+            control={<Switch checked={todayOnly} onChange={(e) => setTodayOnly(e.target.checked)} disabled={loading || lockedToday === null} />}
+            label="ดูเฉพาะวันนี้"
+            title="เปิด = ดูได้เฉพาะวันนี้ 06:00 ถึง 06:00 ของวันถัดไป (ย้อนหลังไม่ได้) · ปิด = เลือกช่วงวันที่ได้"
+          />
+        )}
         {todayOnly ? (
           <Chip
             color="primary" variant="outlined" sx={{ fontWeight: 600 }}
+            title={lockedToday ? "Role นี้ถูกตั้งค่าให้ดูได้เฉพาะวันนี้ (หน้า Setting)" : undefined}
             label={info?.today && info.windowFrom ? `วันนี้ ${dmyHm(info.windowFrom)} – ${dmyHm(info.windowTo)}` : "วันนี้ 06:00 – 06:00 ของวันถัดไป"}
           />
         ) : (
@@ -146,7 +165,7 @@ const DonePanel = ({ gridKey, gridProps }) => {
           {[500, 2000, 5000, 10000].map((n) => <MenuItem key={n} value={n}>สูงสุด {n.toLocaleString()} แถว</MenuItem>)}
           <MenuItem value={0}>ทั้งหมด (ไม่จำกัดแถว)</MenuItem>
         </Select>
-        <Button variant="contained" onClick={search} disabled={loading || (!todayOnly && !!from && !!to && from > to)}>{loading ? "กำลังดึง..." : "ดึงข้อมูล Done"}</Button>
+        <Button variant="contained" onClick={search} disabled={loading || lockedToday === null || (!todayOnly && !!from && !!to && from > to)}>{loading ? "กำลังดึง..." : "ดึงข้อมูล Done"}</Button>
         <ToggleButtonGroup size="small" exclusive value={shift} onChange={(_, v) => { if (v) setShift(v); }} sx={{ "& .MuiToggleButton-root": { textTransform: "none", px: 1.5, fontWeight: 700 } }}>
           <ToggleButton value="all">ทุกกะ{mappings ? ` (${mappings.length})` : ""}</ToggleButton>
           <ToggleButton value="DS" title="บรรจุเสร็จ 06:00–17:30">DS{mappings ? ` (${shiftCount.DS})` : ""}</ToggleButton>
