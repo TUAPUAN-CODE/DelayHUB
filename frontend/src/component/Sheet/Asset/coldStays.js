@@ -1,5 +1,5 @@
 // ห้องที่วัตถุดิบจอดในห้องเย็น (row.cold_stays จาก backend lib/coldRoomStay.js: JSON [{ cs_id, room, in, out, nodcs }], เรียงตามเวลาเข้า)
-// ใช้ร่วม: DBS2 (delayReportCore.js, dbs.js — ไม่นับเวลาในห้องที่ไม่คุม Delay), คอลัมน์ "ห้อง / ย้ายห้อง" ของตาราง, สลีป, หมายเหตุใน Excel F3PFPV04
+// ใช้ร่วม: DBS2 (delayReportCore.js, dbs.js — ไม่นับเวลาในห้องที่ไม่คุม Delay), คอลัมน์ "ห้อง / ย้ายห้อง" ของตาราง, สลีป, หมายเหตุใน Excel F3PFPF67
 // ไฟล์นี้ต้องเป็น JS ล้วน (ไม่มี JSX): backend โหลดผ่าน delayReportCore.js (lib/delayExport.js)
 
 const toMin = (v) => {
@@ -93,7 +93,7 @@ const timeOf = (v) => (v && v !== "-" ? hhmm(v) : null);
 const round = (label, a, b) => (timeOf(a) ? `${label} ${timeOf(a)}–${timeOf(b) ?? "ยังอยู่"}` : null);
 
 /**
- * Cold-room part of the Remark of the Delay report (PDF F3PFPF67, Excel F3PFPV04, DocHUB): the form has columns only for cold room rounds 1–2,
+ * Cold-room part of the Remark of the Delay report (F3PFPF67 PDF / Excel, DocHUB): the form has columns only for cold room rounds 1–2,
  * so the rest of the time DBS2 counts is written here.
  *  - with recorded stays: the rooms in order with their times, "(ไม่นับ Delay)" on rooms DBS2 does not count — when the row was in a large room,
  *    changed room, or stayed in a room that does not count

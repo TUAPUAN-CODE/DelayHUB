@@ -689,7 +689,7 @@ router.get('/batch-link', async (req, res) => {
 // รายงาน Batch (แท็บ "รายงาน Batch" หน้า Traceback): ทุกรายการ (mapping) ที่ใช้ Batch ตามเงื่อนไข + รายงาน Delay + เอกสารใช้บรรจุภัณฑ์ที่เกี่ยวข้อง
 //   GET /batch-report?batch=&mat=&mat_name=&code=&doc_no=&line=&pack_status=&from=&to=   (เงื่อนไขเดียวกับ /batch-link)
 //   rows      : 1 แถวต่อ (mapping × คู่ Batch) + mat_2x + เวลาบรรจุเสร็จ (หน้าเว็บจัดกลุ่ม/แยกแถวตามวันที่และ Mat เอง)
-//   docs      : เอกสาร Delay (F3PFPV04) ของกะที่วัตถุดิบแต่ละตัวอยู่ = วันที่ + กะ (DS 06:00-17:30 / NS ที่เหลือ ตามเวลาบรรจุเสร็จ) + ไลน์ — ทุกแถว Done ของกะนั้นทั้งเอกสาร (แถวดิบของหน้า Done: ใช้สร้างฟอร์มได้เลย)
+//   docs      : เอกสาร Delay (F3PFPF67) ของกะที่วัตถุดิบแต่ละตัวอยู่ = วันที่ + กะ (DS 06:00-17:30 / NS ที่เหลือ ตามเวลาบรรจุเสร็จ) + ไลน์ — ทุกแถว Done ของกะนั้นทั้งเอกสาร (แถวดิบของหน้า Done: ใช้สร้างฟอร์มได้เลย)
 //   packaging : เอกสารใช้บรรจุภัณฑ์ (PackagingUsageReport) เต็มฉบับ ที่มีรายการใดรายการหนึ่งช่วงใช้ [start, stop) ครอบเวลาบรรจุเสร็จของแถวใดแถวหนึ่งในเอกสาร Delay และเป็นไลน์เดียวกัน
 //               (เงื่อนไขเดียวกับใบสอบกลับ /detail); links = mapping ที่ค้นเจอ → เอกสาร
 //   อ่านอย่างเดียว (NOLOCK) จำกัด 3000 mapping
@@ -788,7 +788,7 @@ router.get('/batch-report', async (req, res) => {
         }
 
         // ── เอกสาร Delay ของกะ: วันที่ + กะ + ไลน์ (วันที่/กะ ตามเวลาบรรจุเสร็จ: Sheet/Asset/shiftTime.js) ─────────────────
-        //    วัตถุดิบที่ค้นเจอแต่ละตัว → เอกสารของกะนั้น → ดึงทุกแถว Done ของไลน์นั้นในกะนั้นมาทั้งเอกสาร (สูตรเดียวกับหน้า Delay / F3PFPV04)
+        //    วัตถุดิบที่ค้นเจอแต่ละตัว → เอกสารของกะนั้น → ดึงทุกแถว Done ของไลน์นั้นในกะนั้นมาทั้งเอกสาร (สูตรเดียวกับหน้า Delay / F3PFPF67)
         const { loadMods, toFormLines } = require('../lib/delayExport');
         const { shift: shiftMod } = await loadMods();
         const docOf = new Map();                       // key -> { key, work_day, shift, line, matched_ids:Set }

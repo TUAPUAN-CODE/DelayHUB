@@ -167,7 +167,7 @@ const DonePanel = ({ gridKey, gridProps }) => {
         <Box sx={{ flex: 1 }} />
         <Button variant="outlined" disabled={!shown?.length || loading} onClick={() => setCheckOpen(true)}>ตรวจ Code เดียวกัน คนละ Batch (ปลา)</Button>
         <Button variant="outlined" color="error" startIcon={<PictureAsPdfIcon />} disabled={!exportRows.length || loading} onClick={() => setExportKind("pdf")}>Export PDF รายงาน Delay</Button>
-        <Button variant="outlined" color="success" startIcon={<GridOnIcon />} disabled={!exportRows.length || loading} onClick={() => setExportKind("excel")}>Export Excel (F3PFPV04)</Button>
+        <Button variant="outlined" color="success" startIcon={<GridOnIcon />} disabled={!exportRows.length || loading} onClick={() => setExportKind("excel")}>Export Excel (F3PFPF67)</Button>
       </Paper>
       <SameCodeBatchDialog open={checkOpen} rows={shown} onClose={() => setCheckOpen(false)} />
       <DoneExportDialog open={!!exportKind} kind={exportKind} rows={exportRows} defaultDate={exportDate} onClose={() => setExportKind(null)} />

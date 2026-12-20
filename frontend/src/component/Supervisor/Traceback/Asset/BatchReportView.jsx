@@ -44,7 +44,7 @@ const ColumnSettingsDialog = ({ open, value, onClose, onSave }) => {
       <DialogTitle>ตั้งค่าคอลัมน์</DialogTitle>
       <DialogContent>
         <div style={{ margin: '10px 0' }}><Segmented value={table} onChange={setTable} options={TABLES.map((x) => ({ value: x.id, label: x.title }))} /></div>
-        <div style={{ fontSize: 12, color: T.text2, marginBottom: 8 }}>เปลี่ยนชื่อคอลัมน์หรือติ๊กออกเพื่อซ่อน — ตารางหลัก: ไฟล์ Excel / PDF ใช้ชื่อและคอลัมน์ตามนี้ · เอกสาร Delay / บรรจุภัณฑ์ในไฟล์พิมพ์ตามฟอร์ม F3PFPV04 / F3QCSM21 (ตั้งค่านี้มีผลกับตารางบนหน้าจอเท่านั้น)</div>
+        <div style={{ fontSize: 12, color: T.text2, marginBottom: 8 }}>เปลี่ยนชื่อคอลัมน์หรือติ๊กออกเพื่อซ่อน — ตารางหลัก: ไฟล์ Excel / PDF ใช้ชื่อและคอลัมน์ตามนี้ · เอกสาร Delay / บรรจุภัณฑ์ในไฟล์พิมพ์ตามฟอร์ม F3PFPF67 / F3QCSM21 (ตั้งค่านี้มีผลกับตารางบนหน้าจอเท่านั้น)</div>
         {t.columns.map((c) => (
           <div key={c.key} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '4px 0' }}>
             <input type="checkbox" checked={!s.hidden?.[c.key]} onChange={(e) => setCol(c.key, 'hidden', !e.target.checked)} aria-label={c.label} />
@@ -62,12 +62,12 @@ const ColumnSettingsDialog = ({ open, value, onClose, onSave }) => {
   );
 };
 
-/** เอกสาร Delay 1 กะ (ฟอร์ม F3PFPV04) — ทุกแถว Done ของวัน / กะ / ไลน์นั้น แถวที่ค้นเจอมีป้าย TB กำกับ แถวเกินมาตรฐานสีแดง */
+/** เอกสาร Delay 1 กะ (ฟอร์ม F3PFPF67) — ทุกแถว Done ของวัน / กะ / ไลน์นั้น แถวที่ค้นเจอมีป้าย TB กำกับ แถวเกินมาตรฐานสีแดง */
 const DelayDocSection = ({ d, cols, model, busy, run }) => (
   <div style={{ marginBottom: 16 }}>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
       <div style={{ fontSize: 13.5, fontWeight: 700, color: T.text }}>
-        {`${d.no} · F3PFPV04 · ${d.title}`}{d.plant ? ` · Plant ${d.plant}` : ''}
+        {`${d.no} · F3PFPF67 · ${d.title}`}{d.plant ? ` · Plant ${d.plant}` : ''}
         <span style={{ fontWeight: 400, color: T.text2 }}>{` · ${d.rows.length} แถว${d.tbs.length ? ` · เกี่ยวข้อง ${d.tbs.join(', ')}` : ''}`}</span>
       </div>
       <div style={{ display: 'flex', gap: 6 }}>

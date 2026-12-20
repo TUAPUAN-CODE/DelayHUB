@@ -1,7 +1,7 @@
 // ส่งข้อมูลให้ระบบอื่นภายในบริษัท (อ่านอย่างเดียว) — ตอนนี้: DocHUB ดึงรายงาน Delay F3PFPF67 วันละครั้ง (05:00) และรายการ QC Check ในห้องเย็น
 //   GET /api/export/f3pfpf67?days=3                 แถวที่บรรจุเสร็จใน 3 วันล่าสุด (นับวันที่บรรจุเสร็จ รวมวันนี้)
 //   GET /api/export/f3pfpf67?date_from=&date_to=    ช่วงวันที่ (yyyy-mm-dd, ไม่เกิน 62 วัน)
-//   GET /api/export/f3pfpf67/template.xlsx           ไฟล์ต้นฉบับแบบฟอร์ม Excel F3PFPV04 (ให้ DocHUB ออก Excel แบบเดียวกับ DelayHUB)
+//   GET /api/export/f3pfpf67/template.xlsx           ไฟล์ต้นฉบับแบบฟอร์ม Excel F3PFPF67 (ให้ DocHUB ออก Excel แบบเดียวกับ DelayHUB)
 //   GET /api/export/mapping/:mapping_id              ข้อมูลของรายการ (mapping) หนึ่งรายการ ตาม mapping_id ใน QR สลีป: code / doc_no / rmit_date / mat / mat_2x / batch / batch_2x
 //                                                    (DocHUB ใบตรวจ Metal Detector F3QCPF06 สแกน QR แล้วเติมช่อง Code · วัตถุดิบ · วัตถุดิบ 2X · Batch · Batch 2X;
 //                                                     DocHUB Bone F3QCPF51 ใช้ doc_no ใส่ช่อง Code และเวลาของ rmit_date ใส่ช่องรอบอบ) — อ่านอย่างเดียว
@@ -22,7 +22,7 @@ const { ensureColdRoomStay } = require("../lib/coldRoomStay");
 
 const router = express.Router();
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const TEMPLATE = path.resolve(__dirname, "../../frontend/src/assets/templates/F3PFPV04.xlsx");
+const TEMPLATE = path.resolve(__dirname, "../../frontend/src/assets/templates/F3PFPF67.xlsx");
 
 const keyOk = (req) => {
   const want = process.env.EXPORT_API_KEY || "";

@@ -10,7 +10,7 @@ export const isFishRow = (row) => FISH_TYPE_IDS.has(Number(row?.rm_type_id));
 const clean = (v) => String(v ?? "").trim();
 
 /**
- * Remark of the Delay report (PDF F3PFPF67 / Excel F3PFPV04): a fish row gets its starting batch ("Batch ตั้งต้น: …") in front of the typed remark.
+ * Remark of the Delay report (F3PFPF67 PDF / Excel): a fish row gets its starting batch ("Batch ตั้งต้น: …") in front of the typed remark.
  * Rows without batch_before (other pages) and non-fish rows keep the remark as it was.
  * Then the cold-room times the form has no column for (coldStays.js coldRemark).
  */

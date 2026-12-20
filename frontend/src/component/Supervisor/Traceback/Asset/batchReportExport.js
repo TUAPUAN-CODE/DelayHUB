@@ -1,6 +1,6 @@
-// Export ของแท็บ "รายงาน Batch": Excel (หน้าหลัก + เอกสาร Delay F3PFPV04 + เอกสารบรรจุภัณฑ์ F3QCSM21 แยก Sheet — ดู batchReportXlsx.js) และ PDF (ลิงก์ไปหน้าที่เกี่ยวข้อง)
+// Export ของแท็บ "รายงาน Batch": Excel (หน้าหลัก + เอกสาร Delay F3PFPF67 + เอกสารบรรจุภัณฑ์ F3QCSM21 แยก Sheet — ดู batchReportXlsx.js) และ PDF (ลิงก์ไปหน้าที่เกี่ยวข้อง)
 //   parts = ส่วนที่ส่งออก { main, delay, pkg } — ส่งออกทั้งชุด (Full Export) = ทั้ง 3 ส่วน · ชื่อคอลัมน์ / คอลัมน์ที่ซ่อนของ "ตารางหลัก" ตามการตั้งค่าของผู้ใช้
-//   เอกสาร Delay / บรรจุภัณฑ์ พิมพ์เป็นฟอร์มจริง (F3PFPV04 / F3QCSM21) — ไม่ใช้การตั้งค่าคอลัมน์
+//   เอกสาร Delay / บรรจุภัณฑ์ พิมพ์เป็นฟอร์มจริง (F3PFPF67 / F3QCSM21) — ไม่ใช้การตั้งค่าคอลัมน์
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import logoUrl from '../../../../assets/brand/itail-logo.png';

@@ -1,6 +1,6 @@
 # ส่งรายงาน Delay F3PFPF67 ให้ DocHUB (อ่านอย่างเดียว)
 
-DocHUB ดึงแถวที่ **บรรจุเสร็จ** ของ 3 วันล่าสุดทุกวันเวลา 05:00 ไปเก็บในไฟล์ "รายงาน Delay F3PFPF67" — ดูข้อมูล / แดชบอร์ด / ออก PDF F3PFPF67 และ Excel F3PFPV04
+DocHUB ดึงแถวที่ **บรรจุเสร็จ** ของ 3 วันล่าสุดทุกวันเวลา 05:00 ไปเก็บในไฟล์ "รายงาน Delay F3PFPF67" — ดูข้อมูล / แดชบอร์ด / ออกรายงาน F3PFPF67 (PDF / Excel)
 ได้จาก DocHUB โดยไม่ต้องเปิดหน้าดำเนินการเสร็จสิ้นของ DelayHUB (ไม่ query หนักกลางกะ)
 
 ## ตั้งค่า (ครั้งเดียว)
@@ -15,7 +15,7 @@ DocHUB ดึงแถวที่ **บรรจุเสร็จ** ของ 
 |---|---|
 | `GET /api/export/f3pfpf67?days=3` | แถวที่บรรจุเสร็จใน 3 วันล่าสุด (1–62) — query เดียวกับตาราง Done (`buildMappingQuery("done")`) |
 | `GET /api/export/f3pfpf67?date_from=2026-11-01&date_to=2026-11-30` | ช่วงวันที่ (ไม่เกิน 62 วัน) |
-| `GET /api/export/f3pfpf67/template.xlsx` | ไฟล์ต้นฉบับ Excel F3PFPV04 (DocHUB เก็บสำเนาไว้ออก Excel แบบเดียวกัน) |
+| `GET /api/export/f3pfpf67/template.xlsx` | ไฟล์ต้นฉบับ Excel F3PFPF67 (DocHUB เก็บสำเนาไว้ออก Excel แบบเดียวกัน) |
 
 - ต้องส่ง header `x-export-key: <EXPORT_API_KEY>` · ไม่ตั้งกุญแจ = API ปิด (503) · กุญแจผิด = 403
 - อยู่ใน `PUBLIC_ROUTES` (`lib/authMiddleware.js`) เพราะไม่ใช้ token ของผู้ใช้ — กุญแจตรวจใน `routes/ExportRoutes.js`

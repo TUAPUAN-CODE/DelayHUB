@@ -58,11 +58,31 @@ test("room text: merged slot changes, moves, no-DCS tag", () => {
   assert.equal(staysText(parseColdStays([{ cs_id: 11, room: "Big A", in: "2026-12-20 23:00:00", out: "2026-12-21 01:00:00", nodcs: 0 }])), "Big A 23:00–21/12 01:00");
 });
 
-test("report remark (PDF F3PFPF67 / Excel F3PFPV04 / DocHUB): rooms + times the form has no column for", async () => {
+test("report remark (F3PFPF67 PDF / Excel / DocHUB): rooms + times the form has no column for", async () => {
   const { reportRemark } = await import("../src/component/Sheet/Asset/fishBatch.js");
   assert.equal(reportRemark({ ...ROW, cold_stays: STAYS, remark_dalay: "รอคิว" }), "รอคิว · ห้องเย็น: Big A 13:00–14:00 → Freezer 14 14:00–15:00 (ไม่นับ Delay)");
   // only a small room, no move: nothing added
   assert.equal(reportRemark({ cold_stays: [{ cs_id: 3, room: "Chill 4", in: "2026-12-20 09:00:00", out: "2026-12-20 10:00:00", nodcs: 0 }] }), "");
   // rows from before the stays were recorded: round 3 + the large-room rounds
   assert.equal(reportRemark({ ...ROW, come_cold_date_three: "2026-12-20 11:00:00", out_cold_date_three: "2026-12-20 11:30:00" }), "ห้องเย็น 3 11:00–11:30, ห้องเย็นใหญ่ 1 13:00–15:00");
+});
+
+test("F3PFPF67 remark too long for its cell: cut at a whole stay + '…(ดูข้อ n)', full text in the notes", async () => {
+  const { remarkNotes, cutToFit, letterCount } = await import("../src/component/Pack/ReportRawmatNotEditTIME/Asset/remarkNotes.js");
+  const fits = (t) => letterCount(t) <= 46;
+  const long = { ...ROW, cold_stays: JSON.stringify([
+    { cs_id: 3, room: "Chill 4", in: "2026-12-20 09:00:00", out: "2026-12-20 10:00:00", nodcs: 0 },
+    { cs_id: 11, room: "CHILL 11", in: "2026-12-20 13:00:00", out: "2026-12-20 14:00:00", nodcs: 0 },
+    { cs_id: 14, room: "CSR 10", in: "2026-12-20 14:00:00", out: "2026-12-20 15:00:00", nodcs: 1 },
+  ]) };
+  const { cells, notes } = remarkNotes([{ remark_dalay: "สั้น" }, long, {}], fits);
+  assert.equal(cells[0], "สั้น");
+  assert.equal(cells[1], "ห้องเย็น: Chill 4 09:00–10:00 …(ดูข้อ 1)");
+  assert.equal(cells[2], "");
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].index, 1);
+  assert.match(notes[0].text, /CSR 10 14:00–15:00 \(ไม่นับ Delay\)$/);
+  // marks above / below a letter take no width and are never cut from their letter
+  assert.equal(letterCount("ห้องเย็น"), 6);
+  assert.match(cutToFit("ก้".repeat(40), " …", (t) => letterCount(t) <= 10), /^(ก้)+ …$/);
 });

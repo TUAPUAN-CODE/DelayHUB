@@ -7,7 +7,7 @@ import {
   getRemappedRow, isSpecialGroup, calculateDBS1FromMapped, calculateDBS2FromMapped, calculateDBS3FromMapped, calculateDBS4FromMapped,
   calcDBS1Minutes, calcDBS2Minutes, calcDBS3Minutes, calcDBS4Minutes, parseStandardDBSToMinutes,
 } from './delayReportCore';
-import { reportRemark } from '../../../Sheet/Asset/fishBatch';
+import { NOTES_TITLE, isMark, placeOf, remarkNotes } from './remarkNotes';
 
 export const formatDateTimeForPDF = (dateTimeStr) => {
   if (!dateTimeStr || dateTimeStr === '-') return '-';
@@ -256,9 +256,58 @@ export const buildDelayReportPdf = (dataRows, sigData = {}, meta = {}) => {
     drawCell(toDisplay(text), rx, ry, w, rowH, { ...opts, fill });
   };
 
-  const totalPages = Math.ceil(dataRows.length / minRows);
+  /* ── หมายเหตุ: ตัดบรรทัดให้พอดีช่อง (2 บรรทัด) · ยาวกว่านั้น = ส่วนต้น + "…(ดูข้อ n)" แล้วข้อความเต็มไปอยู่หน้าหมายเหตุเพิ่มเติมท้ายเอกสาร ── */
+  /** lines of `text` no wider than `width` mm at `fontSize` (breaks at spaces; a word wider than the line breaks between letters, never before a mark) */
+  const wrapText = (text, width, fontSize, bold = false) => {
+    doc.setFont('Sarabun', bold ? 'bold' : 'normal');
+    doc.setFontSize(fontSize);
+    const fits = (t) => doc.getTextWidth(t.normalize('NFC')) <= width;
+    const lines = [];
+    String(text ?? '').split('\n').forEach((para) => {
+      let line = '';
+      para.split(/(?<=\s)/).forEach((word) => {
+        if (fits(line + word)) { line += word; return; }
+        if (line.trim()) { lines.push(line.trimEnd()); line = ''; }
+        if (fits(word)) { line = word; return; }
+        Array.from(word).forEach((ch) => {
+          if (isMark(ch) || fits(line + ch)) { line += ch; return; }
+          lines.push(line); line = ch;
+        });
+      });
+      lines.push(line.trimEnd());
+    });
+    return lines;
+  };
+  const REMARK_FS = 4;
+  const remarkW = colRemark - 3;
+  const remarkMaxLines = Math.max(1, Math.floor((rowH - 0.4) / (REMARK_FS * 0.5)));
+  const wrapRemark = (t) => (t ? wrapText(t, remarkW, REMARK_FS) : []);
+  const { cells: remarkCells, notes } = remarkNotes(dataRows, (t) => wrapRemark(t).length <= remarkMaxLines);
 
-  for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+  // หน้าหมายเหตุเพิ่มเติม: วางแถวก่อนเพื่อรู้จำนวนหน้า (เลขหน้า "Page x / y" นับรวมหน้านี้)
+  const nCols = [
+    { t: 'ข้อ', w: 10 }, { t: 'หน้า / แถว', w: 16 }, { t: 'โค้ด', w: 18 }, { t: 'วัตถุดิบ', w: 55 }, { t: 'Batch', w: 22 },
+  ];
+  nCols.push({ t: 'หมายเหตุ (ข้อความเต็ม)', w: tW - nCols.reduce((a, c) => a + c.w, 0) });
+  const NOTE_FS = 8; const noteLineH = NOTE_FS * 0.5; const noteHeadH = 7; const noteTop = 36; const noteBottom = pageH - 12;
+  const noteRows = notes.map((nt) => {
+    const row = dataRows[nt.index];
+    const at = placeOf(nt.index, minRows);
+    const vals = [String(nt.n), `${at.page} / ${at.line}`, row.production ?? '', row.mat_name ?? '', String(row.batch_after ?? '').split(',')[0].trim(), nt.text];
+    const lines = vals.map((v, k) => wrapText(v || '-', nCols[k].w - 3, NOTE_FS));
+    return { lines, h: Math.max(...lines.map((l) => l.length)) * noteLineH + 2 };
+  });
+  const notePages = [];
+  noteRows.forEach((r) => {
+    const last = notePages[notePages.length - 1];
+    const used = last ? last.reduce((a, x) => a + x.h, 0) : Infinity;
+    if (!last || noteTop + noteHeadH + used + r.h > noteBottom) notePages.push([r]); else last.push(r);
+  });
+
+  const formPages = Math.ceil(dataRows.length / minRows);
+  const totalPages = formPages + notePages.length;
+
+  for (let pageNum = 1; pageNum <= formPages; pageNum++) {
     if (pageNum > 1 || meta.appendTo) doc.addPage();
     drawPageHeader(pageNum, totalPages);
     drawTableHeader();
@@ -315,8 +364,8 @@ export const buildDelayReportPdf = (dataRows, sigData = {}, meta = {}) => {
       cellOver(calculateDBS2FromMapped(m, sp), colDBS2, over2, { fontSize: 5, bold: true });
       cellOver(calculateDBS3FromMapped(m, sp), colDBS3, over3, { fontSize: 5, bold: true });
       cellOver(calculateDBS4FromMapped(m, sp, row), colDBS4, over4, { fontSize: 5, bold: true });
-      // ✅ ใส่ remark_dalay ในคอลัมน์ Remark
-      cell(reportRemark(row), colRemark, { align: 'left', fontSize: 4 });
+      // หมายเหตุ (remark_dalay + ห้องเย็น ฯลฯ) ตัดบรรทัดพอดีช่อง
+      cell(wrapRemark(remarkCells[startIdx + i]).join('\n'), colRemark, { align: 'left', fontSize: REMARK_FS });
     });
 
     const remainingRows = minRows - pageRows.length;
@@ -332,6 +381,26 @@ export const buildDelayReportPdf = (dataRows, sigData = {}, meta = {}) => {
 
     drawPageFooter(sigData);
   }
+
+  // หน้าหมายเหตุเพิ่มเติม: ข้อความเต็มของหมายเหตุที่ยาวเกินช่อง (อ้างอิงด้วย "ดูข้อ n" ในช่องหมายเหตุ)
+  notePages.forEach((list, k) => {
+    doc.addPage();
+    drawPageHeader(formPages + k + 1, totalPages);
+    drawText(NOTES_TITLE, margin, 32, { fontSize: 10, bold: true, align: 'left' });
+    let x = tX; let y = noteTop;
+    nCols.forEach((c) => { drawCell(c.t, x, y, c.w, noteHeadH, { fill: hFill, bold: true, fontSize: NOTE_FS }); x += c.w; });
+    y += noteHeadH;
+    list.forEach((r, i) => {
+      x = tX;
+      const fill = i % 2 === 0 ? [255, 255, 255] : [240, 248, 255];
+      nCols.forEach((c, j) => {
+        fillRect(x, y, c.w, r.h, fill); drawRect(x, y, c.w, r.h);
+        r.lines[j].forEach((line, li) => drawText(line, j < 2 ? x + c.w / 2 : x + 1.5, y + 1 + noteLineH * (li + 0.8), { fontSize: NOTE_FS, align: j < 2 ? 'center' : 'left' }));
+        x += c.w;
+      });
+      y += r.h;
+    });
+  });
 
   return doc;
 };
