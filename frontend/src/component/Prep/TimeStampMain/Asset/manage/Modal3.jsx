@@ -16,6 +16,7 @@ import axios from "axios";
 axios.defaults.withCredentials = true;
 import ModalAlert from "../../../../../Popup/AlertSuccess";
 import ModalPrint from "./ModalPrint"; // Add this import for ModalPrint
+import { stuffChunkLines } from "../../../../Layout/RemarkCs";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -212,6 +213,7 @@ const Modal3 = ({
         histamine: input2?.histamine ?? null,
         coldRemark: input2?.coldRemark ?? null,
         depositDate: input2?.depositDate ?? null,
+        stuffChunk: input2?.stuffChunk ?? null, // เวลายัด / อบ / เริ่มกด (Modal2 ปุ่ม Stuff Chunk) — "YYYY-MM-DDTHH:mm" เวลาโรงงาน
       };
 
       console.log("Payload before sending:", payload);
@@ -552,6 +554,11 @@ const Modal3 = ({
                   น้ำหนักต่อถ้วย: {data.input2.weightPerCup}
                 </Typography>
               )}
+            {stuffChunkLines(input2?.stuffChunk).map((l) => (
+              <Typography key={l.label} color="rgba(0, 0, 0, 0.6)">
+                {l.label}: {l.text}
+              </Typography>
+            ))}
             {/* ✅ เปลี่ยนจาก deliveryLocation เป็น dest */}
             <Typography color="rgba(0, 0, 0, 0.6)">
               สถานที่จัดส่ง: {data?.dest || "รอCheckin"}

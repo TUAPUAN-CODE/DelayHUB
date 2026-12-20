@@ -29,6 +29,7 @@ import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import dayjs from "dayjs";
+import { STUFF_CHUNK_PAIRS } from "../../../../Layout/RemarkCs";
 
 axios.defaults.withCredentials = true;
 
@@ -60,6 +61,10 @@ const convertToLocalTime = (dateTimeStr) => {
     return "";
   }
 };
+
+// Stuff Chunk: เวลายัด / เวลาอบ / เวลาเริ่มกด (Start–End, ไม่บังคับ) — ซ่อนไว้จนกดปุ่ม Stuff Chunk · แสดงในทุกสลีป (Layout/RemarkCs.jsx)
+const STUFF_PAIRS = STUFF_CHUNK_PAIRS;
+const EMPTY_STUFF = { stuffStart: "", stuffEnd: "", bakeStart: "", bakeEnd: "", pressStart: "", pressEnd: "" };
 
 const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id }) => {
   const [oldBatchAfter, setOldBatchAfter] = useState([]);
@@ -101,6 +106,8 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
   const [mat2xList, setMat2xList] = useState([]);           // ⬅️ เพิ่มบรรทัดนี้
   const [mat2x, setMat2x] = useState(null);                 // ⬅️ เพิ่มบรรทัดนี้ (object { mat_2X, mat_name_2x } หรือ null)
   const [loadingMat2x, setLoadingMat2x] = useState(false);  // ⬅️ เพิ่มบรรทัดนี้
+  const [showStuff, setShowStuff] = useState(false);
+  const [stuff, setStuff] = useState(EMPTY_STUFF); // { stuffStart: "YYYY-MM-DDTHH:mm", ... }
   // Remark CS: one note per HU of the plan (SAP_Receive.remark_cs), printed on every slip after the QC check. The current note of the HU is shown first
   // and can be changed / cleared; it is saved when the trolley is saved (Modal3). A plan without a HU has no Remark CS.
   const [remarkCs, setRemarkCs] = useState("");
@@ -241,6 +248,9 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
       setTemp(data.input2.temp ?? "");
       setViscosity(data.input2.viscosity ?? "");
       setWeightPerCup(data.input2.weightPerCup ?? "");
+      const backStuff = { ...EMPTY_STUFF, ...(data.input2.stuffChunk || {}) };
+      setStuff(backStuff);
+      setShowStuff(Object.values(backStuff).some(Boolean));
 
       if (data.input2.mixtime) {
         try {
@@ -288,6 +298,8 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
       setDepositDate(null);
       setSummaryWithdrawDate(null);
       setMat2x(null);
+      setStuff(EMPTY_STUFF);
+      setShowStuff(false);
       if (![2, 3].includes(rmTypeId)) {
         setPreparedTime(convertToThaiTime(new Date().toISOString()));
       }
@@ -342,6 +354,8 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
     setMat2x(null);
     setRemarkCs("");
     setRemarkCsOrig("");
+    setStuff(EMPTY_STUFF);
+    setShowStuff(false);
   };
 
   const isFutureTime = (selectedTime) => {
@@ -349,8 +363,26 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
     return new Date(selectedTime) > new Date();
   };
 
+  // ค่าที่กรอกใน Stuff Chunk: เวลา End ต้องไม่ก่อน Start และไม่ใช่เวลาอนาคต (คืนข้อความ error หรือ "")
+  const validateStuff = () => {
+    for (const { key, label } of STUFF_PAIRS) {
+      const s = stuff[`${key}Start`];
+      const e = stuff[`${key}End`];
+      if ((s && isFutureTime(s)) || (e && isFutureTime(e))) return `ไม่สามารถเลือกเวลาอนาคตเป็น${label}ได้`;
+      if (s && e && dayjs(e).isBefore(dayjs(s))) return `${label}: เวลา End ต้องไม่น้อยกว่าเวลา Start`;
+    }
+    return "";
+  };
+
+  const handleStuffChange = (field, newValue) => {
+    setStuff((prev) => ({ ...prev, [field]: newValue && newValue.isValid() ? newValue.format("YYYY-MM-DDTHH:mm") : "" }));
+  };
+
+  const toggleStuff = () => setShowStuff((prev) => !prev);
+
   const validateInputs = () => {
     let isValid = true;
+    setErrorMessage(""); // ข้อความของการกดครั้งก่อน (เช่น เวลา Stuff Chunk ที่แก้แล้ว) ไม่ค้าง — ขาดช่องอื่นแสดง "กรุณากรอกข้อมูลให้ครบถ้วน"
 
     if (!operator) { setOperatorError(true); isValid = false; } else { setOperatorError(false); }
     if (!weightPerCart || isNaN(parseFloat(weightPerCart))) { setWeightError(true); isValid = false; } else { setWeightError(false); }
@@ -379,6 +411,12 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
     }
     if (grindtime && isFutureTime(grindtime)) {
       setErrorMessage("ไม่สามารถเลือกเวลาอนาคตเป็นเวลาเริ่มบดเนื้อได้");
+      return false;
+    }
+    const stuffError = validateStuff();
+    if (stuffError) {
+      setShowStuff(true);
+      setErrorMessage(stuffError);
       return false;
     }
 
@@ -427,6 +465,8 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
         remarkCs: remarkCs.trim(),
         remarkCsHu: hasHu ? planHu : null,
         remarkCsChanged: hasHu && remarkCs.trim() !== remarkCsOrig.trim(),
+        // Stuff Chunk (ไม่บังคับ): ส่งเฉพาะเมื่อกรอกอย่างน้อย 1 ช่อง — Modal3 ส่งต่อให้ saveTrolleyV2
+        stuffChunk: Object.values(stuff).some(Boolean) ? { ...stuff } : null,
       },
       batch: data?.batch || "",
       newBatch: data?.newBatch || "",
@@ -636,6 +676,45 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
               slotProps={{ textField: { fullWidth: true, size: "small", required: false, sx: { marginBottom: "16px" } } }}
             />
           </LocalizationProvider>
+
+          {/* Stuff Chunk — ซ่อนไว้ กดปุ่มแล้วแสดง เวลายัด / เวลาอบ / เวลาเริ่มกด (Start, End) */}
+          <Button
+            variant={showStuff ? "contained" : "outlined"}
+            size="small"
+            fullWidth
+            onClick={toggleStuff}
+            sx={{ marginBottom: "16px", textTransform: "none" }}
+          >
+            Stuff Chunk
+          </Button>
+          {showStuff && (
+            <Box sx={{ border: "1px solid #E3E8F2", borderRadius: "4px", padding: "12px 12px 0", backgroundColor: "#f8f9fa", marginBottom: "16px" }}>
+              <LocalizationProvider dateAdapter={AdapterDayjs}>
+                {STUFF_PAIRS.map(({ key, label }) => (
+                  <Box key={key} sx={{ marginBottom: "12px" }}>
+                    <Typography sx={{ fontSize: "14px", fontWeight: 500, color: "#333", marginBottom: "6px" }}>{label}</Typography>
+                    <Box sx={{ display: "flex", gap: 1 }}>
+                      {["Start", "End"].map((part) => {
+                        const field = `${key}${part}`;
+                        return (
+                          <DateTimePicker
+                            key={field}
+                            label={part}
+                            value={stuff[field] ? dayjs(stuff[field]) : null}
+                            onChange={(v) => handleStuffChange(field, v)}
+                            maxDateTime={dayjs()}
+                            ampm={false}
+                            timeSteps={{ minutes: 1 }}
+                            slotProps={{ textField: { fullWidth: true, size: "small" }, actionBar: { actions: ["clear", "accept"] } }}
+                          />
+                        );
+                      })}
+                    </Box>
+                  </Box>
+                ))}
+              </LocalizationProvider>
+            </Box>
+          )}
 
           <TextField
             label="น้ำหนักวัตถุดิบ/รถเข็น (กก.)" variant="outlined" fullWidth value={weightPerCart}

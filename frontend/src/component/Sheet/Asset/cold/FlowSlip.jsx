@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Box, Button, Dialog, Typography } from "@mui/material";
 import PrintIcon from "@mui/icons-material/Print";
 import CancelIcon from "@mui/icons-material/CancelOutlined";
-import { useRemarkCs } from "../../../Layout/RemarkCs";
+import { useRemarkCs, useStuffChunk } from "../../../Layout/RemarkCs";
 import { STAGE_BUTTON, flowState, flowDeadlineNotes } from "../flowStages";
 
 const fmt = (v) => (v ? String(v).slice(0, 16).replace("T", " ") : "");
@@ -31,7 +31,13 @@ const Line = ({ label, value }) => (value === null || value === undefined || val
 
 const RemarkLine = ({ hu, mat, batch }) => {
   const text = useRemarkCs([{ mappingId: null, hu, mat, batch }]);
-  return <Line label="Remark CS" value={text} />;
+  const stuff = useStuffChunk([{ mappingId: null, hu, mat, batch }]); // เวลายัด / อบ / เริ่มกด (ถ้ามี)
+  return (
+    <>
+      <Line label="Remark CS" value={text} />
+      {stuff.map((l) => <Line key={l.label} label={l.label} value={l.text} />)}
+    </>
+  );
 };
 
 /**
