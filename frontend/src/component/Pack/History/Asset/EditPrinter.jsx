@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { Box, Button, Typography, Dialog } from '@mui/material';
-import { RemarkCsLine } from "../../../Layout/RemarkCs";
+import { RemarkCsLine, StuffChunkLines } from "../../../Layout/RemarkCs";
 import PrintIcon from '@mui/icons-material/Print';
 import CancelIcon from '@mui/icons-material/CancelOutlined';
 
@@ -520,7 +520,7 @@ const EditPrinter = ({ open, onClose, data, status }) => {
                                                             {material.mat && <InfoRow label="รหัสวัตถุดิบ" value={material.mat} />}
                                                             {material.mat && <InfoRow label="ชื่อวัตถุดิบ" value={material.mat_name} />}
                                                             {material.batch_after && <InfoRow label="Batch" value={material.batch_after} />}
-                                                            <Box sx={REMARK_CS_SX}><RemarkCsLine mappingId={material.mapping_id} hu={material.hu} mat={material.mat} batch={[material.batch, material.batch_after].filter(Boolean).join(",")} /></Box>
+                                                            <Box sx={REMARK_CS_SX}><RemarkCsLine mappingId={material.mapping_id} hu={material.hu} mat={material.mat} batch={[material.batch, material.batch_after].filter(Boolean).join(",")} stuffChunk={false} /></Box>
                                                             {material.code && material.doc_no && (
                                                                 <InfoRow label="เอกสารอ้างอิง" value={`${material.code}-(${material.doc_no})`} />
                                                             )}
@@ -533,6 +533,7 @@ const EditPrinter = ({ open, onClose, data, status }) => {
                                                                     value={`${parseFloat(material.weight_RM).toFixed(2)} กิโลกรัม`}
                                                                 />
                                                             )}
+                                                        <Box sx={REMARK_CS_SX}><StuffChunkLines mappingId={material.mapping_id} hu={material.hu} mat={material.mat} batch={[material.batch, material.batch_after].filter(Boolean).join(",")} /></Box>
                                                             <InfoRow label="จุดหมายปลายทาง" value={material.dest || "ไม่มีข้อมูล"} />
 
                                                             {/* ข้อมูล QC ของวัตถุดิบ */}
@@ -705,7 +706,7 @@ const EditPrinter = ({ open, onClose, data, status }) => {
                                                     {material.mat && <InfoRow label="รหัสวัตถุดิบ" value={material.mat} />}
                                                     {material.mat && <InfoRow label="ชื่อวัตถุดิบ" value={material.mat_name} />}
                                                     {material.batch_after && <InfoRow label="Batch" value={material.batch_after} />}
-                                                    <Box sx={REMARK_CS_SX}><RemarkCsLine mappingId={material.mapping_id} hu={material.hu} mat={material.mat} batch={[material.batch, material.batch_after].filter(Boolean).join(",")} /></Box>
+                                                    <Box sx={REMARK_CS_SX}><RemarkCsLine mappingId={material.mapping_id} hu={material.hu} mat={material.mat} batch={[material.batch, material.batch_after].filter(Boolean).join(",")} stuffChunk={false} /></Box>
                                                     {material.code && material.doc_no && (
                                                         <InfoRow label="เอกสารอ้างอิง" value={`${material.code}-(${material.doc_no})`} />
                                                     )}
@@ -736,6 +737,7 @@ const EditPrinter = ({ open, onClose, data, status }) => {
                                                             value={`${parseFloat(material.weight_RM).toFixed(2)} กิโลกรัม`}
                                                         />
                                                     )}
+                                                <Box sx={REMARK_CS_SX}><StuffChunkLines mappingId={material.mapping_id} hu={material.hu} mat={material.mat} batch={[material.batch, material.batch_after].filter(Boolean).join(",")} /></Box>
                                                     <InfoRow label="จุดหมายปลายทาง" value={material.dest || "ไม่มีข้อมูล"} />
 
                                                     {/* ข้อมูล QC ของวัตถุดิบ */}

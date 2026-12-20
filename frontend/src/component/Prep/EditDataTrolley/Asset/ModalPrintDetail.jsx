@@ -16,7 +16,7 @@ import {
 } from '@mui/material';
 import { CalendarToday, AccessTime } from '@mui/icons-material';
 import axios from 'axios';
-import { RemarkCsLine } from "../../../Layout/RemarkCs";
+import { RemarkCsLine, StuffChunkLines } from "../../../Layout/RemarkCs";
 import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
@@ -650,7 +650,7 @@ const ModalPrintDetail = ({ open, onClose, data, onEdit, dataForModal3 }) => {
                                 margin: '2px 0',
                             },
                         }}>
-                            <RemarkCsLine mappingId={mapping_id} mat={mat} batch={[batch, batch_after].filter(Boolean).join(",")} style={{ margin: 0 }} />
+                            <RemarkCsLine mappingId={mapping_id} mat={mat} batch={[batch, batch_after].filter(Boolean).join(",")} stuffChunk={false} style={{ margin: 0 }} />
                         </Box>
 
 
@@ -704,6 +704,16 @@ const ModalPrintDetail = ({ open, onClose, data, onEdit, dataForModal3 }) => {
                         }}>
                             จำนวนถาด : {tray_count || "ไม่มีข้อมูล"} ถาด | น้ำหนักสุทธิ : {weight_RM || "ไม่มีข้อมูล"} กิโลกรัม
                         </Typography>
+
+                        {/* เวลายัด / อบ / เริ่มกด (Stuff Chunk) ต่อจากแถวจำนวนถาด | น้ำหนักสุทธิ — แสดงเมื่อมีข้อมูล */}
+                        <Box sx={{
+                          color: "#464646",
+                          fontSize: "22px",
+                          margin: "10px",
+                          '@media print': { fontSize: '10px', margin: '2px 0' },
+                        }}>
+                          <StuffChunkLines mappingId={mapping_id} mat={mat} batch={[batch, batch_after].filter(Boolean).join(",")} style={{ margin: 0 }} />
+                        </Box>
 
                         <Typography variant="h6" className="print-text" sx={{
                             color: "#464646",

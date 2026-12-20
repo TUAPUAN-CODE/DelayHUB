@@ -4,7 +4,7 @@ import React, { useEffect } from 'react';
 import { Box, Button, Typography, Dialog } from '@mui/material';
 import PrintIcon from "@mui/icons-material/Print";
 import CancelIcon from "@mui/icons-material/CancelOutlined";
-import { RemarkCsLine } from "../../../../Layout/RemarkCs";
+import { RemarkCsLine, StuffChunkLines } from "../../../../Layout/RemarkCs";
 
 const ModalSlipPrint = ({ open, onClose, data }) => {
   useEffect(() => {
@@ -273,7 +273,7 @@ const ModalSlipPrint = ({ open, onClose, data }) => {
               margin: '2px 0',
             },
           }}>
-            <RemarkCsLine mappingId={data?.mapping_id} hu={data?.hu} mat={data?.mat} batch={remarkBatch} style={{ margin: 0 }} />
+            <RemarkCsLine mappingId={data?.mapping_id} hu={data?.hu} mat={data?.mat} batch={remarkBatch} stuffChunk={false} style={{ margin: 0 }} />
           </Box>
 
           <Typography className="print-text" sx={{ 
@@ -335,6 +335,16 @@ const ModalSlipPrint = ({ open, onClose, data }) => {
           }}>
             น้ำหนักสุทธิ : {weightPerCart} กก.
           </Typography>
+
+          {/* เวลายัด / อบ / เริ่มกด (Stuff Chunk) ต่อจากแถวจำนวนถาด / น้ำหนักสุทธิ — แสดงเมื่อมีข้อมูล */}
+          <Box sx={{
+            fontSize: "22px",
+            color: "#464646",
+            margin: "10px",
+            '@media print': { fontSize: '10px', margin: '2px 0' },
+          }}>
+            <StuffChunkLines mappingId={data?.mapping_id} hu={data?.hu} mat={data?.mat} batch={remarkBatch} style={{ margin: 0 }} />
+          </Box>
 
           <Typography className="print-text" sx={{ 
             fontSize: "22px",

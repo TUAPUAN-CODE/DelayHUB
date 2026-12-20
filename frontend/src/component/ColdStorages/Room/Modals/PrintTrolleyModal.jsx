@@ -1,7 +1,7 @@
 import { FlowNoValue } from "../../../Layout/FlowNo";
 import React, { useEffect, useState } from "react";
 import { QRCodeCanvas } from "qrcode.react";
-import { RemarkCsLine, loadRemarkCs } from "../../../Layout/RemarkCs";
+import { RemarkCsLine, loadRemarkCs, StuffChunkLines } from "../../../Layout/RemarkCs";
 import {
   Box,
   Button,
@@ -676,6 +676,11 @@ const MaterialItem = ({
           <InfoItem label="จำนวนถาดรวม" value={`${item.tray_count || "-"} ถาด`} fontSizes={fontSizes} />
         </Box>
 
+        {/* เวลายัด / อบ / เริ่มกด (Stuff Chunk) ต่อจากแถวจำนวนถาด — แสดงเมื่อมีข้อมูล */}
+        <Box sx={{ mb: 0.5, fontSize: fontSizes.value.screen, '@media print': { marginBottom: '1px', fontSize: fontSizes.value.print } }}>
+          <StuffChunkLines mappingId={item.mapping_id} mat={item.mat} batch={item.batch} />
+        </Box>
+
 
           <Box sx={{
           display: "grid",
@@ -1138,7 +1143,7 @@ const MaterialItem = ({
         </Box>
       )}
       <Box sx={{ mb: 0.5, fontSize: fontSizes.value.screen, '@media print': { fontSize: fontSizes.value.print } }}>
-        <RemarkCsLine mappingId={item.mapping_id} mat={item.mat} batch={item.batch} />
+        <RemarkCsLine mappingId={item.mapping_id} mat={item.mat} batch={item.batch} stuffChunk={false} />
       </Box>
       {/* QR Code per material */}
 <Box

@@ -6,7 +6,7 @@ import { printSlip } from "../../../../../services/slipPrint";
 import { Box, Button, Typography, Dialog, Divider, CircularProgress, Paper } from '@mui/material';
 import axios from "axios";
 import { QRCodeCanvas } from "qrcode.react";
-import { RemarkCsLine, loadRemarkCs } from "../../../../Layout/RemarkCs";
+import { RemarkCsLine, loadRemarkCs, StuffChunkLines } from "../../../../Layout/RemarkCs";
 axios.defaults.withCredentials = true;
 
 const API_URL = import.meta.env.VITE_API_URL;
@@ -964,6 +964,11 @@ const MaterialItem = ({
                     <InfoItem label="จำนวนถาด" value={item.tray_count} fontSizes={fontSizes} />
                 </Box>
 
+                  {/* เวลายัด / อบ / เริ่มกด (Stuff Chunk) ต่อจากแถวจำนวนถาด — แสดงเมื่อมีข้อมูล */}
+                  <Box sx={{ mb: 0.5, fontSize: fontSizes.value.screen, '@media print': { marginBottom: '1px', fontSize: fontSizes.value.print } }}>
+                    <StuffChunkLines mappingId={item.mapping_id} mat={item.material_code || item.mat} batch={item.batch} />
+                  </Box>
+
                 {/* Time Information */}
                 <Box sx={{
                     mb: 0.5,
@@ -1487,7 +1492,7 @@ const MaterialItem = ({
                 </Box>
             )}
             <Box sx={{ mb: 0.5, fontSize: fontSizes.value.screen, '@media print': { fontSize: fontSizes.value.print } }}>
-                <RemarkCsLine mappingId={item.mapping_id} mat={item.material_code || item.mat} batch={item.batch} />
+                <RemarkCsLine mappingId={item.mapping_id} mat={item.material_code || item.mat} batch={item.batch} stuffChunk={false} />
             </Box>
             {/* Comment Box — กล่องสำหรับเขียนหมายเหตุหน้างาน */}
             <Box sx={{

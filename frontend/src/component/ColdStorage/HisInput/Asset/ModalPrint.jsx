@@ -9,7 +9,7 @@ import {
   Divider,
   CircularProgress
 } from '@mui/material';
-import { RemarkCsLine } from "../../../Layout/RemarkCs";
+import { RemarkCsLine, StuffChunkLines } from "../../../Layout/RemarkCs";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -768,7 +768,7 @@ const MaterialItem = ({
             </>
         )}</FlowNoValue>
         <Box sx={{ mb: 0.5, fontSize: fontSizes.value.screen, '@media print': { marginBottom: '1px', fontSize: fontSizes.value.print } }}>
-          <RemarkCsLine mappingId={material.mapping_id} mat={material.mat} batch={material.batch} />
+          <RemarkCsLine mappingId={material.mapping_id} mat={material.mat} batch={material.batch} stuffChunk={false} />
         </Box>
         <Box sx={{
           display: "grid",
@@ -797,6 +797,11 @@ const MaterialItem = ({
         }}>
           <InfoItem label="น้ำหนัก" value={`${material.weight ? parseFloat(material.weight).toFixed(2) : "-"} kg`} fontSizes={fontSizes} />
           <InfoItem label="จำนวนถาด" value={`${material.trayCount || "-"} ถาด`} fontSizes={fontSizes} />
+        </Box>
+
+        {/* เวลายัด / อบ / เริ่มกด (Stuff Chunk) ต่อจากแถวจำนวนถาด — แสดงเมื่อมีข้อมูล */}
+        <Box sx={{ mb: 0.5, fontSize: fontSizes.value.screen, '@media print': { marginBottom: '1px', fontSize: fontSizes.value.print } }}>
+          <StuffChunkLines mappingId={material.mapping_id} mat={material.mat} batch={material.batch} />
         </Box>
 
         {/* Cold Storage History */}
