@@ -8,7 +8,7 @@ const { COLD_STD_SQL } = require("../lib/coldStandard");
 const { ensureFlowColumns, flowStageOrder } = require("../lib/flowDelay");
 const { safeRollback } = require("../lib/safeRollback");
 const { verifyToken } = require("../lib/auth");
-const { getAuthMode } = require("../lib/authMiddleware");
+const { getAuthMode, activeRoleOf } = require("../lib/authMiddleware");
 const metrics = require("../lib/metrics");
 const logger = require("../lib/logger");
 const { lineageOf } = require("../lib/mappingLineage");
@@ -485,12 +485,97 @@ const todayWindow = (nowMs = Date.now()) => {
   return { day, from: `${day} ${hh}:00:00`, to: `${next} ${hh}:00:00` };
 };
 
+// ── หน้า Setting: Role ที่ "ล็อกให้ดูหน้าดำเนินการเสร็จสิ้นได้เฉพาะวันนี้" (วันนี้ = 06:00 → 06:00 ของวันถัดไป) ──
+// เก็บใน SheetUserPrefs (user_id 0, sheet_key "done-today-roles") เป็น { roles: { "<wp_id>": true } } — Role ที่ไม่อยู่ในรายการ = เหมือนเดิม (เลือกช่วงวันที่ได้)
+// ค่าแคชในหน่วยความจำของแต่ละ worker 10 วินาที (หน้า Done เรียกทุกครั้งที่ดึงข้อมูล) — worker ที่บันทึกเห็นทันที ตัวอื่นภายใน 10 วินาที
+const DONE_TODAY_KEY = "done-today-roles";
+const DONE_TODAY_TTL_MS = 10000;
+let doneTodayCache = { at: 0, roles: {} };
+const readDoneTodayRoles = async (pool) => {
+  if (Date.now() - doneTodayCache.at < DONE_TODAY_TTL_MS) return doneTodayCache.roles;
+  const result = await withPrefsTable(pool, () => pool.request()
+    .input("user_id", sql.Int, GLOBAL_USER_ID)
+    .input("sheet_key", sql.NVarChar(50), DONE_TODAY_KEY)
+    .query("SELECT config FROM SheetUserPrefs WHERE user_id = @user_id AND sheet_key = @sheet_key"));
+  let roles = {};
+  try {
+    const parsed = JSON.parse(result.recordset[0]?.config || "{}");
+    roles = Object.fromEntries(Object.entries(parsed?.roles || {}).filter(([k, v]) => /^\d{1,4}$/.test(k) && v === true));
+  } catch (err) {
+    console.error("[Sheet] done-today-roles JSON error:", err.message);
+  }
+  doneTodayCache = { at: Date.now(), roles };
+  return roles;
+};
+// the Role the request works as (X-Active-Role when the user has it, else the Role of the account); null when the server does not know the user (AUTH_MODE off)
+const doneTodayForced = (roles, req) => {
+  const wp = activeRoleOf(req);
+  return wp !== null && wp !== undefined && roles[String(wp)] === true;
+};
+
+// GET /api/sheet/done-settings : { roles: { wp_id: true }, forced } — forced = the Role of the caller is locked to today (any logged-in user can read it: the Done page asks)
+router.get("/sheet/done-settings", async (req, res) => {
+  try {
+    const pool = await connectToDatabase();
+    if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
+    const roles = await readDoneTodayRoles(pool);
+    res.json({ success: true, data: { roles, forced: doneTodayForced(roles, req) } });
+  } catch (err) {
+    console.error("❌ [Route GET /sheet/done-settings] Error:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// PUT /api/sheet/done-settings { password, roles: { wp_id: boolean } } : replaces the list (Supervisor / Master + the Setting password)
+router.put("/sheet/done-settings", async (req, res) => {
+  const { password, roles } = req.body || {};
+  const expected = process.env.SHEET_GLOBAL_SETTING_PASSWORD;
+  if (!expected) {
+    return res.status(503).json({ success: false, error: "ยังไม่ได้ตั้งรหัส SHEET_GLOBAL_SETTING_PASSWORD ใน .env ของ backend" });
+  }
+  if (typeof password !== "string" || !samePassword(password, expected)) {
+    logger.warn("done_setting_bad_password", { id: req.id, by: req.user ? req.user.user_id : null });
+    return res.status(401).json({ success: false, error: "รหัสผ่านไม่ถูกต้อง" });
+  }
+  const entries = roles && typeof roles === "object" && !Array.isArray(roles) ? Object.entries(roles) : null;
+  if (!entries || entries.length > 100 || !entries.every(([k, v]) => /^\d{1,4}$/.test(k) && typeof v === "boolean")) {
+    return res.status(400).json({ success: false, error: "รูปแบบการตั้งค่า Role ไม่ถูกต้อง" });
+  }
+  try {
+    const pool = await connectToDatabase();
+    if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
+    const next = { roles: Object.fromEntries(entries.filter(([, v]) => v).map(([k]) => [String(Number(k)), true])) };
+    await withPrefsTable(pool, () => pool.request()
+      .input("user_id", sql.Int, GLOBAL_USER_ID)
+      .input("sheet_key", sql.NVarChar(50), DONE_TODAY_KEY)
+      .input("config", sql.NVarChar(sql.MAX), JSON.stringify(next))
+      .query(`
+        UPDATE SheetUserPrefs SET config = @config, updated_at = GETDATE()
+        WHERE user_id = @user_id AND sheet_key = @sheet_key;
+        IF @@ROWCOUNT = 0
+          INSERT INTO SheetUserPrefs (user_id, sheet_key, config) VALUES (@user_id, @sheet_key, @config);
+      `));
+    doneTodayCache = { at: Date.now(), roles: next.roles };
+    logger.info("done_setting_saved", { id: req.id, by: req.user ? req.user.user_id : null, roles: Object.keys(next.roles) });
+    res.json({ success: true, message: "บันทึกการตั้งค่าสำเร็จ", data: { roles: next.roles, forced: doneTodayForced(next.roles, req) } });
+  } catch (err) {
+    console.error("❌ [Route PUT /sheet/done-settings] Error:", err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.get("/sheet/done", async (req, res) => {
   try {
+    // a Role locked to today (page Setting) always gets today's working day, whatever the request says — except the Supervisor report (?report=1), which needs date ranges
+    let lockedToday = false;
+    if (String(req.query.report) !== "1") {
+      const lockPool = await connectToDatabase();
+      if (lockPool) lockedToday = doneTodayForced(await readDoneTodayRoles(lockPool), req);
+    }
     const ymd = (d) => d.toISOString().slice(0, 10);
     const q = String(req.query.q || "").trim().slice(0, 100);
     // ?today=1: only today's working day (06:00 → 06:00), the dates of the request are ignored and a text search stays inside today
-    const today = String(req.query.today) === "1" ? todayWindow() : null;
+    const today = lockedToday || String(req.query.today) === "1" ? todayWindow() : null;
     // no text: the chosen date range (default: the last 7 days). A text search ignores the dates and looks in all finished rows
     const hasDates = DATE_RE.test(req.query.date_from || "") && DATE_RE.test(req.query.date_to || "");
     const dateTo = today ? today.day : hasDates ? req.query.date_to : ymd(new Date());
