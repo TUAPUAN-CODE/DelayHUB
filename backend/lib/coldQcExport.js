@@ -4,14 +4,16 @@
 const sql = require("mssql");
 const { COLD_OVERRIDE_GROUPS, COLD_OVERRIDE_CS_IDS, COLD_OVERRIDE_HOURS } = require("./coldStandard");
 const { loadMods } = require("./delayExport");
+const { staysColumnSql, roomCase } = require("./coldRoomStay");
 
 // ห้องของ /coldStorage (cs_id 1-8) ไม่มีชื่อในตาราง ColdStorage — ชื่อเดียวกับ ROOM_NAMES ของ flow/coldApi.js
-const ROOM_CASE = "CASE c.cs_id WHEN 1 THEN N'CSR 3' WHEN 2 THEN N'Chill 2' WHEN 3 THEN N'Chill 4' WHEN 4 THEN N'Chill 5' WHEN 5 THEN N'Chill 6' WHEN 6 THEN N'4C' WHEN 7 THEN N'Ante' WHEN 8 THEN N'LargeRoom' END";
+const ROOM_CASE = roomCase("c.cs_id");
 const COLD_PAIRS = ["", "_two", "_three"].map((n) => [`come_cold_date${n}`, `out_cold_date${n}`])
   .concat(["", "_two", "_three", "_four"].map((n) => [`cs_come_cold_date${n}`, `cs_out_cold_date${n}`]));
 const COLD_COLS = COLD_PAIRS.flat();
 
-const SQL = `
+// cold_stays (lib/coldRoomStay.js, only once its table is there): DCS without the time in rooms that do not count Delay
+const buildSql = () => `
   SELECT TOP (50000)
       c.qc_check_id, c.mapping_id, c.tro_id, c.username,
       CONVERT(VARCHAR(10), c.created_at, 120) AS check_date,
@@ -23,7 +25,7 @@ const SQL = `
       COALESCE(NULLIF(b.batch_after, N''), NULLIF(CAST(rmm.production_batch AS NVARCHAR(200)), N''), NULLIF(CAST(rmf.batch AS NVARCHAR(200)), N'')) AS batch,
       CASE WHEN rmg.rm_group_id IN (${COLD_OVERRIDE_GROUPS.join(",")}) AND c.cs_id IN (${COLD_OVERRIDE_CS_IDS.join(",")}) THEN ${COLD_OVERRIDE_HOURS} ELSE rmg.cold END AS std_cold,
       CASE WHEN EXISTS (SELECT 1 FROM Slot s WITH (NOLOCK) WHERE s.tro_id = rmm.tro_id) THEN 1 ELSE 0 END AS in_cold,
-      ${COLD_COLS.map((col) => `CONVERT(VARCHAR(19), h.${col}, 120) AS ${col}`).join(", ")}
+      ${COLD_COLS.map((col) => `CONVERT(VARCHAR(19), h.${col}, 120) AS ${col}`).join(", ")}${staysColumnSql("rmm")}
   FROM ColdQcCheck c WITH (NOLOCK)
   JOIN ColdQcReason q WITH (NOLOCK) ON q.reason_id = c.reason_id
   LEFT JOIN TrolleyRMMapping rmm WITH (NOLOCK) ON rmm.mapping_id = c.mapping_id
@@ -75,9 +77,9 @@ const fetchColdQc = async (pool, dateFrom, dateTo, now = new Date()) => {
   const result = await pool.request()
     .input("date_from", sql.Date, dateFrom)
     .input("date_to", sql.Date, dateTo)
-    .query(SQL);
+    .query(buildSql());
   const { core } = await loadMods();
   return result.recordset.map((r) => toLine(r, core, now));
 };
 
-module.exports = { fetchColdQc, toLine, SQL };
+module.exports = { fetchColdQc, toLine, buildSql };

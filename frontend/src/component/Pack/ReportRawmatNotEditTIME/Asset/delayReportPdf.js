@@ -4,10 +4,11 @@ import jsPDF from 'jspdf';
 import { thSarabunBase64 } from '../../../../fonts/thSarabunBase64';
 import { thSarabunBoldBase64 } from '../../../../fonts/thSarabunBoldBase64';
 import {
-  getRemappedRow, isSpecialGroup, calculateDBS1FromMapped, calculateDBS2FromMapped, calculateDBS3FromMapped, calculateDBS4FromMapped,
+  getRemappedRow, reportColdCols, isSpecialGroup, calculateDBS1FromMapped, calculateDBS2FromMapped, calculateDBS3FromMapped, calculateDBS4FromMapped,
   calcDBS1Minutes, calcDBS2Minutes, calcDBS3Minutes, calcDBS4Minutes, parseStandardDBSToMinutes,
 } from './delayReportCore';
-import { reportRemark } from '../../../Sheet/Asset/fishBatch';
+import { isMark, pageHeights, paginateByHeight } from './remarkLayout';
+import { reportRemarkLines } from '../../../Sheet/Asset/fishBatch';
 
 export const formatDateTimeForPDF = (dateTimeStr) => {
   if (!dateTimeStr || dateTimeStr === '-') return '-';
@@ -256,22 +257,56 @@ export const buildDelayReportPdf = (dataRows, sigData = {}, meta = {}) => {
     drawCell(toDisplay(text), rx, ry, w, rowH, { ...opts, fill });
   };
 
-  const totalPages = Math.ceil(dataRows.length / minRows);
+  /* ── หมายเหตุ: ตัดบรรทัดให้พอดีช่อง (2 บรรทัด) · ยาวกว่านั้น = ส่วนต้น + "…(ดูข้อ n)" แล้วข้อความเต็มไปอยู่หน้าหมายเหตุเพิ่มเติมท้ายเอกสาร ── */
+  /** lines of `text` no wider than `width` mm at `fontSize` (breaks at spaces; a word wider than the line breaks between letters, never before a mark) */
+  const wrapText = (text, width, fontSize, bold = false) => {
+    doc.setFont('Sarabun', bold ? 'bold' : 'normal');
+    doc.setFontSize(fontSize);
+    const fits = (t) => doc.getTextWidth(t.normalize('NFC')) <= width;
+    const lines = [];
+    String(text ?? '').split('\n').forEach((para) => {
+      let line = '';
+      para.split(/(?<=\s)/).forEach((word) => {
+        if (fits(line + word)) { line += word; return; }
+        if (line.trim()) { lines.push(line.trimEnd()); line = ''; }
+        if (fits(word)) { line = word; return; }
+        Array.from(word).forEach((ch) => {
+          if (isMark(ch) || fits(line + ch)) { line += ch; return; }
+          lines.push(line); line = ch;
+        });
+      });
+      lines.push(line.trimEnd());
+    });
+    return lines;
+  };
+  // หมายเหตุ: 1 บรรทัดต่อเรื่อง (หมายเหตุที่พิมพ์, แต่ละห้องเย็น / การย้ายห้อง) แต่ละบรรทัดตัดให้พอดีความกว้างช่อง
+  // แถวที่มีหลายบรรทัดสูงขึ้นเอง แถวว่างท้ายหน้าเตี้ยลงแทน (กรอบตารางสูงเท่าเดิม) — ไม่พอ = ขึ้นหน้าใหม่
+  const REMARK_FS = 4;
+  const remarkLineH = REMARK_FS * 0.5;
+  const remarkLines = dataRows.map((row) => reportRemarkLines(row).flatMap((l) => wrapText(l, colRemark - 3, REMARK_FS)));
+  const rowHeights = remarkLines.map((lines) => Math.max(rowH, lines.length * remarkLineH + 0.8));
+  const tableH = minRows * rowH;
+  const minEmptyH = 2.5;
+  const pagesOfRows = dataRows.length ? paginateByHeight(rowHeights, minRows, tableH, minEmptyH) : [];
+  const formPages = pagesOfRows.length;
+  const totalPages = formPages;
 
-  for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+  for (let pageNum = 1; pageNum <= formPages; pageNum++) {
     if (pageNum > 1 || meta.appendTo) doc.addPage();
     drawPageHeader(pageNum, totalPages);
     drawTableHeader();
 
-    const startIdx = (pageNum - 1) * minRows;
-    const endIdx = Math.min(startIdx + minRows, dataRows.length);
-    const pageRows = dataRows.slice(startIdx, endIdx);
+    const idx = pagesOfRows[pageNum - 1];
+    const pageRows = idx.map((k) => dataRows[k]);
+    const hs = pageHeights(idx.map((k) => rowHeights[k]), minRows, tableH, minEmptyH);
+    const ys = hs.reduce((acc, h, k) => [...acc, k ? acc[k - 1] + hs[k - 1] : tY + headerH], []);
 
     pageRows.forEach((row, i) => {
-      const ry = tY + headerH + i * rowH;
+      const ry = ys[i]; const rh = hs[i];
       const rowFill = i % 2 === 0 ? [255, 255, 255] : [240, 248, 255];
       const m = getRemappedRow(row);
       const sp = isSpecialGroup(row);
+      const cold = reportColdCols(row, m);
 
       const s1 = parseStandardDBSToMinutes(row.DBS1 ?? row.dbs1);
       const s2 = parseStandardDBSToMinutes(row.DBS2 ?? row.dbs2);
@@ -288,10 +323,10 @@ export const buildDelayReportPdf = (dataRows, sigData = {}, meta = {}) => {
 
       let rx = tX;
       const cell = (text, w, opts = {}, isSensory = false) => {
-        drawCell(toDisplay(text, isSensory), rx, ry, w, rowH, { fill: rowFill, fontSize: 8, ...opts }); rx += w;
+        drawCell(toDisplay(text, isSensory), rx, ry, w, rh, { fill: rowFill, fontSize: 8, ...opts }); rx += w;
       };
       const cellOver = (text, w, isOver, opts = {}) => {
-        drawCellWithOverFlagMP(text, rx, ry, w, rowH, { fill: rowFill, fontSize: 8, ...opts }, isOver); rx += w;
+        drawCellWithOverFlagMP(text, rx, ry, w, rh, { fill: rowFill, fontSize: 8, ...opts }, isOver); rx += w;
       };
 //แก้ไขขนาดตัวอักษร
       cell(row.production, colCode, { fontSize: 4});
@@ -306,24 +341,24 @@ export const buildDelayReportPdf = (dataRows, sigData = {}, meta = {}) => {
       cell(row.odor, sensoryCellW, { fontSize: 4 }, true);
       cell(row.texture, sensoryCellW, { fontSize: 4 }, true);
       cell(formatDateTimeForPDF(m._A), colPrepA, { fontSize: 5, bold: true });
-      cell(formatDateTimeForPDF(m._B), colCold1, { fontSize: 5, bold: true });
-      cell(formatDateTimeForPDF(m._C), colColdOut1, { fontSize: 5, bold: true });
-      cell(sp ? '-' : formatDateTimeForPDF(m._D), colCold2, { fontSize: 5, bold: true });
-      cell(sp ? '-' : formatDateTimeForPDF(m._E), colColdOut2, { fontSize: 5, bold: true });
+      cell(formatDateTimeForPDF(cold.B), colCold1, { fontSize: 5, bold: true });
+      cell(formatDateTimeForPDF(cold.C), colColdOut1, { fontSize: 5, bold: true });
+      cell(sp ? '-' : formatDateTimeForPDF(cold.D), colCold2, { fontSize: 5, bold: true });
+      cell(sp ? '-' : formatDateTimeForPDF(cold.E), colColdOut2, { fontSize: 5, bold: true });
       cell(formatDateTimeForPDF(m._F), colPacked, { fontSize: 5, bold: true });
       cellOver(calculateDBS1FromMapped(m, row), colDBS1, over1, { fontSize: 5, bold: true });
       cellOver(calculateDBS2FromMapped(m, sp), colDBS2, over2, { fontSize: 5, bold: true });
       cellOver(calculateDBS3FromMapped(m, sp), colDBS3, over3, { fontSize: 5, bold: true });
       cellOver(calculateDBS4FromMapped(m, sp, row), colDBS4, over4, { fontSize: 5, bold: true });
-      // ✅ ใส่ remark_dalay ในคอลัมน์ Remark
-      cell(reportRemark(row), colRemark, { align: 'left', fontSize: 4 });
+      // หมายเหตุ (remark_dalay + ห้องเย็นทีละบรรทัด)
+      cell(remarkLines[idx[i]].join('\n'), colRemark, { align: 'left', fontSize: REMARK_FS });
     });
 
     const remainingRows = minRows - pageRows.length;
     for (let e = 0; e < remainingRows; e++) {
-      const ry = tY + headerH + (pageRows.length + e) * rowH;
+      const ry = ys[pageRows.length + e]; const rh = hs[pageRows.length + e];
       let rx = tX;
-      const emptyCell = (w) => { drawRect(rx, ry, w, rowH); rx += w; };
+      const emptyCell = (w) => { drawRect(rx, ry, w, rh); rx += w; };
       [colCode, colRM, ...Array(batchCols).fill(batchCellW), colWeight, colGrpNo, colDate, colHist,
         sensoryCellW, sensoryCellW, sensoryCellW,
         colPrepA, colCold1, colColdOut1, colCold2, colColdOut2, colPacked,

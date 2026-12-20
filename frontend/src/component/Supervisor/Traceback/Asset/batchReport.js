@@ -1,7 +1,7 @@
 // แท็บ "รายงาน Batch" ของหน้า Traceback: จัดแถวจาก GET /api/traceback/batch-report + คอลัมน์ + การตั้งค่าคอลัมน์ (เปลี่ยนชื่อ / ซ่อน)
 //   ตารางหลัก  : 1 แถวต่อ (Batch ตั้งต้น, Batch 2X, Mat, Mat 2X, เอกสาร, Code, ไลน์, วันผลิต) — หลายวันที่ / หลาย Mat = แยกแถว
 //                วันผลิต = วันของโรงงาน (เริ่ม 05:30) ของเวลาบรรจุเสร็จ · น้ำหนักรวม = ผลรวม weight_RM ของรายการ (mapping) ในแถว
-//   Delay      : "เอกสาร" = วันที่บรรจุเสร็จ + กะ (DS / NS) + ไลน์ — วัตถุดิบที่ค้นเจออยู่เอกสารไหน ก็แสดงทั้งเอกสารของกะนั้น (ทุกแถว Done ของไลน์นั้น ฟอร์ม F3PFPV04)
+//   Delay      : "เอกสาร" = วันที่บรรจุเสร็จ + กะ (DS / NS) + ไลน์ — วัตถุดิบที่ค้นเจออยู่เอกสารไหน ก็แสดงทั้งเอกสารของกะนั้น (ทุกแถว Done ของไลน์นั้น ฟอร์ม F3PFPF67)
 //   บรรจุภัณฑ์   : เอกสารใช้บรรจุภัณฑ์เต็มฉบับ (ฟอร์ม F3QCSM21) ที่มีรายการใดรายการหนึ่งช่วงเวลาใช้ครอบเวลาบรรจุเสร็จของแถวในเอกสาร Delay และเป็นไลน์เดียวกัน
 import { factoryDay, fmtDay, fmtDT } from './tracebackCore';
 import { lineOf } from '../../../Pack/ReportRawmatNotEditTIME/Asset/delayReportExcel';
@@ -104,7 +104,7 @@ export const buildReport = (data, codes = []) => {
   return { rows: tbRows, docs, reports };
 };
 
-/** the printed values of one Done row in the form F3PFPV04 (the same values the Excel / PDF form gets) */
+/** the printed values of one Done row in the form F3PFPF67 (the same values the Excel / PDF form gets) */
 export const delayRowView = (row) => {
   const v = lineOf(toReportRow(row));
   const flag = (x) => (x === true || x === 'true' ? 'true' : x === false || x === 'false' ? 'false' : x ?? '');
@@ -134,7 +134,7 @@ export const MAIN_COLUMNS = [
   { key: 'wo', label: 'WO ส่วนผสม / เคมี', value: woText, link: 'wo', wrap: true },
 ];
 
-// the Delay table on the screen = the columns of the form F3PFPV04 (the Excel / PDF form itself is printed as the form, not by these settings)
+// the Delay table on the screen = the columns of the form F3PFPF67 (the Excel / PDF form itself is printed as the form, not by these settings)
 export const DELAY_COLUMNS = [
   { key: 'tb', label: 'ที่ค้นเจอ', value: (d) => d.tb || '' },
   { key: 'A', label: 'โค๊ด', value: (d) => dash(d.A) },

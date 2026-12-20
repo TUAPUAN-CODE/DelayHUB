@@ -22,7 +22,7 @@ const toReportRow = (r) => ({
 });
 
 /**
- * ออกรายงาน Delay จากหน้าดำเนินการเสร็จสิ้น: PDF (แบบเดียวกับหน้า Report, บันทึกเข้า "ประวัติ Report" ได้) หรือ Excel ตามแบบฟอร์ม F3PFPV04
+ * ออกรายงาน Delay จากหน้าดำเนินการเสร็จสิ้น: PDF (แบบเดียวกับหน้า Report, บันทึกเข้า "ประวัติ Report" ได้) หรือ Excel ตามแบบฟอร์ม F3PFPF67
  * rows = แถวที่แสดงในตาราง Done
  */
 const DoneExportDialog = ({ open, kind, rows, defaultDate, onClose }) => {
@@ -89,7 +89,7 @@ const DoneExportDialog = ({ open, kind, rows, defaultDate, onClose }) => {
 
   return (
     <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm">
-      <DialogTitle sx={{ fontWeight: 700 }}>{kind === "excel" ? "Export รายงาน Delay (Excel F3PFPV04)" : "Export รายงาน Delay (PDF F3PFPF67)"}</DialogTitle>
+      <DialogTitle sx={{ fontWeight: 700 }}>{kind === "excel" ? "Export รายงาน Delay (Excel F3PFPF67)" : "Export รายงาน Delay (PDF F3PFPF67)"}</DialogTitle>
       <DialogContent dividers sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 1.5 }}>
           <TextField size="small" type="date" label="Date" value={f.date || ""} onChange={set("date")} InputLabelProps={{ shrink: true }} />

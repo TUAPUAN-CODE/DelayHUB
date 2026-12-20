@@ -6,6 +6,7 @@ import { printSlip } from "../../../../services/slipPrint";
 import { Box, Button, Typography, Dialog, Divider, CircularProgress } from '@mui/material';
 import axios from "axios";
 import { QRCodeCanvas } from "qrcode.react";
+import ColdStaySlip, { roundDcs } from "../../../Layout/ColdStaySlip";
 import { RemarkCsLine, loadRemarkCs, StuffChunkLines } from "../../../Layout/RemarkCs";
 axios.defaults.withCredentials = true;
 
@@ -105,7 +106,8 @@ const PrintModal = ({ open, onClose, data }) => {
                         cold_to_pack: result.data.cold_to_pack,
                         come_cold_date_latest: result.data.come_cold_date_latest,
                         rmit_date: result.data.rmit_date,
-                        remark: result.data.remark
+                        remark: result.data.remark,
+                        cold_stays: result.data.cold_stays
                     }));
 
                     setColdHistory(historiesWithIndex);
@@ -123,7 +125,8 @@ const PrintModal = ({ open, onClose, data }) => {
                         cold_to_pack_time: response.data.cold_to_pack_time,
                         cold_to_pack: response.data.cold_to_pack,
                         come_cold_date_latest: response.data.come_cold_date_latest,
-                        rmit_date: response.data.rmit_date
+                        rmit_date: response.data.rmit_date,
+                        cold_stays: response.data.cold_stays
                     }]);
                 }
 
@@ -566,6 +569,7 @@ open={open}
                                     }}
                                     history={materialHistory}
                                     history2={historyData?.history2 || []}
+                                    coldStays={historyData?.cold_stays}
                                     qcDate={qcDate}
                                     reworkDate={reworkDate}
                                     reworkTime={reworkTime}
@@ -611,6 +615,7 @@ open={open}
                             }}
                             history={coldHistory[0]?.history || []}
                             history2={coldHistory[0]?.history2 || []}
+                            coldStays={coldHistory[0]?.cold_stays}
                             qcDate={coldHistory[0]?.qc_date}
                             reworkDate={coldHistory[0]?.rework_date}
                             reworkTime={coldHistory[0]?.rework_time}
@@ -638,6 +643,7 @@ const MaterialItem = ({
     item,
     history,
     history2,
+    coldStays,
     qcDate,
     reworkDate,
     reworkTime,
@@ -1117,17 +1123,27 @@ const MaterialItem = ({
                                     value={entry.out_date ? formatThaiDateTime(entry.out_date) + " น." : "-"}
                                     fontSizes={fontSizes}
                                 />
-                                {entry.come_date && entry.out_date && (
-                                    <InlineInfoItem
-                                        label={`DCS ห้องเย็นใหญ่${history2.length > 1 ? ` รอบ ${entry.round}` : ''}`}
-                                        value={calculateDCS(entry.come_date, entry.out_date) || "-"}
-                                        fontSizes={fontSizes}
-                                    />
-                                )}
+                                {entry.come_date && entry.out_date && (() => {
+                                    // time in a room that does not count Delay (temp < -18) is not DCS: same rule as DBS2 (Layout/ColdStaySlip.jsx)
+                                    const dcs = roundDcs(entry.come_date, entry.out_date, coldStays);
+                                    return (
+                                        <>
+                                            <InlineInfoItem
+                                                label={`DCS ห้องเย็นใหญ่${history2.length > 1 ? ` รอบ ${entry.round}` : ''}`}
+                                                value={dcs.text || calculateDCS(entry.come_date, entry.out_date) || "-"}
+                                                fontSizes={fontSizes}
+                                            />
+                                            {dcs.skip > 0 && <InlineInfoItem label="ไม่นับ Delay (ห้อง temp < -18)" value={`${dcs.skip} นาที`} fontSizes={fontSizes} />}
+                                        </>
+                                    );
+                                })()}
                             </Box>
                         ))}
                     </Box>
                 )}
+
+                {/* ห้องที่จอดจริง ตามเวลา + การย้ายห้อง (บันทึกตั้งแต่มีตาราง ColdRoomStay) */}
+                <ColdStaySlip coldStays={coldStays} fontSizes={fontSizes} Item={InlineInfoItem} />
 
 
                 {item.name_edit_prod_two && item.name_edit_prod_two !== "-" && (

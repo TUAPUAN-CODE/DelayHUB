@@ -15,6 +15,7 @@ const { lineageOf } = require("../lib/mappingLineage");
 const { createRedis } = require("../lib/redisClient");
 const { readFeed, KINDS: ALERT_KINDS } = require("../lib/alertFeed");
 const { ensureColdQcTables, cleanReason, MAX_REASON } = require("../lib/coldQcCheck");
+const { ensureColdRoomStay, staysColumnSql } = require("../lib/coldRoomStay");
 
 const router = express.Router();
 
@@ -237,7 +238,7 @@ const buildMappingQuery = (scope = "open", opts = {}) => {
           WHEN 5 THEN N'Chill 6' WHEN 6 THEN N'4C' WHEN 7 THEN N'Ante' WHEN 8 THEN N'LargeRoom' END) AS cs_name,
       h.hist_id,
       ${HIST_DATES.map((c) => fmt("h", c)).join(",\n      ")},
-      ${HIST_TEXT.map((c) => `h.${c}`).join(",\n      ")}
+      ${HIST_TEXT.map((c) => `h.${c}`).join(",\n      ")}${staysColumnSql("rmm")}
   ${scope === "open" ? `FROM hbase hb
   JOIN TrolleyRMMapping rmm WITH (NOLOCK) ON rmm.mapping_id = hb.mapping_id` : "FROM TrolleyRMMapping rmm WITH (NOLOCK)"}
   JOIN RMForProd rmf WITH (NOLOCK) ON rmf.rmfp_id = rmm.rmfp_id
@@ -420,6 +421,7 @@ router.get("/sheet/rows", async (req, res) => {
       return res.status(503).json({ success: false, error: "Database unavailable" });
     }
     await ensureFlowColumns(pool); // columns of the multi-stage flows (lib/flowDelay.js)
+    await ensureColdRoomStay(pool); // rooms the material stayed in (lib/coldRoomStay.js): cold_stays for DBS2 / the room column — never throws
 
     // work-table date range (YYYY-MM-DD): open_from + open_to together, or none = everything that is still open
     const okDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || "");
@@ -595,6 +597,7 @@ router.get("/sheet/done", async (req, res) => {
       return res.status(503).json({ success: false, error: "Database unavailable" });
     }
     await ensureFlowColumns(pool); // columns of the multi-stage flows (lib/flowDelay.js)
+    await ensureColdRoomStay(pool); // rooms the material stayed in (lib/coldRoomStay.js): cold_stays for DBS2 / the room column — never throws
     const bindDone = (request) => request
       .input("mlimit", sql.Int, mlimit)
       .input("date_from", sql.Date, useDates ? dateFrom : null)
@@ -652,6 +655,7 @@ router.get("/sheet/mapping", async (req, res) => {
     const pool = await connectToDatabase();
     if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
     await ensureFlowColumns(pool); // columns of the multi-stage flows (lib/flowDelay.js)
+    await ensureColdRoomStay(pool); // rooms the material stayed in (lib/coldRoomStay.js): cold_stays for DBS2 / the room column — never throws
     const r = await pool.request().input("mlimit", sql.Int, 1).input("one_id", sql.Int, id).query(buildMappingQuery("one"));
     const mapping = r.recordset[0] || null;
     if (!mapping) return res.status(404).json({ success: false, error: `ไม่พบ mapping_id ${id}` });
@@ -1923,6 +1927,7 @@ router.get("/sheet/rows-by-ids", async (req, res) => {
     const pool = await connectToDatabase();
     if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
     await ensureFlowColumns(pool); // columns of the multi-stage flows (lib/flowDelay.js)
+    await ensureColdRoomStay(pool); // rooms the material stayed in (lib/coldRoomStay.js): cold_stays for DBS2 / the room column — never throws
     const idText = ids.join(",");
     const r = await pool.request().input("mlimit", sql.Int, ids.length).input("ids", sql.NVarChar(sql.MAX), idText).query(buildMappingQuery("ids"));
     let qc = {};

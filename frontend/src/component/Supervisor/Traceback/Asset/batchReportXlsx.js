@@ -1,11 +1,11 @@
 // Full Export Excel ของแท็บ "รายงาน Batch": 1 ไฟล์ แยก Sheet
 //   · "หน้าหลัก"          ตารางหลัก (ชื่อ / คอลัมน์ตามการตั้งค่า) — ช่อง "รายงาน Delay" / "รายงานบรรจุภัณฑ์" คลิกแล้วไปที่ Sheet นั้น (แถวของวัตถุดิบนั้นเลย)
-//   · "D1 11-12 NS Cup1"  เอกสาร Delay ฟอร์ม F3PFPV04 ของกะนั้นทั้งเอกสาร (เปิดไฟล์ต้นแบบแล้วเติมค่า เหมือนปุ่ม Export Excel หน้า Done) — เกิน 17 แถวขึ้นหน้าใหม่ "… p2"
+//   · "D1 11-12 NS Cup1"  เอกสาร Delay ฟอร์ม F3PFPF67 ของกะนั้นทั้งเอกสาร (เปิดไฟล์ต้นแบบแล้วเติมค่า เหมือนปุ่ม Export Excel หน้า Done) — เกิน 17 แถวขึ้นหน้าใหม่ "… p2"
 //   · "PKG 77 Can D"       เอกสารใช้บรรจุภัณฑ์เต็มฉบับ ฟอร์ม F3QCSM21 (คอลัมน์ / แถวเหมือน PDF ของหน้า UsePKG) — 1 เอกสาร 1 Sheet
 //   (ชีต "ตาราง Delay (2)" / "ตาราง Delay" ของไฟล์ต้นแบบ ไม่อยู่ในไฟล์ส่งออก — ตัดออกทุกครั้ง)
 // ไฟล์ .xlsx สร้างด้วยการแก้ XML ของไฟล์ต้นแบบโดยตรง (เหมือน Pack/ReportRawmatNotEditTIME/Asset/delayReportExcel.js) — Sheet ฟอร์มจึงมีเส้น / โลโก้ / หน้ากระดาษครบ
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
-import templateUrl from '../../../../assets/templates/F3PFPV04.xlsx?url';
+import templateUrl from '../../../../assets/templates/F3PFPF67.xlsx?url';
 import { fillSheet, setCell, ROWS_PER_PAGE, FIRST_ROW, normalizeDataFonts } from '../../../Pack/ReportRawmatNotEditTIME/Asset/delayReportExcel';
 import { toReportRow, visibleColumns } from './batchReport';
 
@@ -279,7 +279,7 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
     });
   }
 
-  /* ── เอกสาร Delay: ฟอร์ม F3PFPV04 ทีละหน้า ── */
+  /* ── เอกสาร Delay: ฟอร์ม F3PFPF67 ทีละหน้า ── */
   docPlan.forEach((x, k) => {
     const { d } = x;
     const meta = { exportDate: thaiDate(d.work_day), exportShift: d.shift, exportLine: d.line, exportPlant: d.plant || '' };
