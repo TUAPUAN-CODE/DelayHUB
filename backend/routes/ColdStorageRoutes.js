@@ -3,7 +3,7 @@ const { recordLineage } = require("../lib/mappingLineage");
 const { COLD_STD_SQL, COLD_TIME_SQL } = require("../lib/coldStandard");
 const { fillQcGeneralRemark } = require("../lib/qcGeneralRemark");
 const { isLargeRoom, isNoDcsRoom, coldTimeAfterMove } = require("../lib/noDcsRooms");
-const { fetchStaysJson } = require("../lib/coldRoomStay");
+const { fetchStaysJson, ensureColdRoomStay } = require("../lib/coldRoomStay");
 module.exports = (io) => {
     const express = require("express");
     const { connectToDatabase } = require("../database/db");
@@ -7794,6 +7794,10 @@ ORDER BY rmm.mapping_id DESC
 
         try {
             const pool = await connectToDatabase();
+            // ColdRoomStay (trigger on Slot) knows which trolley a material really stood on and when it left each slot; History.tro_id can be
+            // NULL / an older trolley (the mapping was re-created after processing) and History.out_cold_date can be missing when the slot was
+            // cleared by a path that does not close History. ensureColdRoomStay never throws — false = table not ready, plain History columns.
+            const hasStay = await ensureColdRoomStay(pool);
             // Use converted variables for page and pageSize
             const offset = (pageNum - 1) * pageSizeNum;
 
@@ -7838,6 +7842,7 @@ ORDER BY rmm.mapping_id DESC
                 AND (
                     rm.mat_name LIKE @searchTerm OR rm.mat LIKE @searchTerm
                     OR h.tro_id LIKE @searchTerm
+                    ${hasStay ? "OR EXISTS (SELECT 1 FROM ColdRoomStay stq WITH (NOLOCK) WHERE stq.mapping_id = h.mapping_id AND stq.tro_id LIKE @searchTerm)" : ""}
                     OR CAST(rmm.mapping_id AS VARCHAR(20)) LIKE @searchTerm
                     OR p.doc_no LIKE @searchTerm
                     OR h.hu LIKE @searchTerm
@@ -7995,7 +8000,7 @@ ORDER BY rmm.mapping_id DESC
     rmf.batch
 ) AS batch,
                 p.doc_no + ' (' + h.rmm_line_name + ')' AS code,
-                h.tro_id AS trolleyId,
+                ${hasStay ? "ISNULL(h.tro_id, (SELECT TOP 1 stt.tro_id FROM ColdRoomStay stt WITH (NOLOCK) WHERE stt.mapping_id = h.mapping_id ORDER BY stt.in_at DESC)) AS trolleyId," : "h.tro_id AS trolleyId,"}
                 k.pick_slot_id AS slot_id,
                 h.weight_RM AS weight,
                 h.tray_count AS trayCount,
@@ -8024,7 +8029,13 @@ ORDER BY rmm.mapping_id DESC
                 FORMAT(rmg.prep_to_cold, 'N2') AS standard_ptc,
                 CONVERT(VARCHAR, h.withdraw_date, 120) AS withdraw_date,
                 CONVERT(VARCHAR, h.come_cold_date, 120) AS enterColdTime1,
-                CONVERT(VARCHAR, h.out_cold_date, 120) AS exitColdTime1,
+                ${hasStay ? `CONVERT(VARCHAR, COALESCE(h.out_cold_date, (
+                    SELECT MAX(sto.out_at) FROM ColdRoomStay sto WITH (NOLOCK)
+                    WHERE sto.mapping_id = h.mapping_id AND h.come_cold_date IS NOT NULL
+                      AND sto.in_at >= DATEADD(MINUTE, -1, h.come_cold_date)
+                      AND sto.in_at < ISNULL(h.come_cold_date_two, '9999-12-31')
+                      AND NOT EXISTS (SELECT 1 FROM ColdRoomStay stp WITH (NOLOCK) WHERE stp.mapping_id = h.mapping_id AND stp.out_at IS NULL)
+                )), 120)` : "CONVERT(VARCHAR, h.out_cold_date, 120)"} AS exitColdTime1,
                 CONVERT(VARCHAR, h.come_cold_date_two, 120) AS enterColdTime2,
                 CONVERT(VARCHAR, h.out_cold_date_two, 120) AS exitColdTime2,
                 CONVERT(VARCHAR, h.come_cold_date_three, 120) AS enterColdTime3,
