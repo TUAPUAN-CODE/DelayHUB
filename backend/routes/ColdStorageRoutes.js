@@ -7798,6 +7798,13 @@ ORDER BY rmm.mapping_id DESC
             // NULL / an older trolley (the mapping was re-created after processing) and History.out_cold_date can be missing when the slot was
             // cleared by a path that does not close History. ensureColdRoomStay never throws — false = table not ready, plain History columns.
             const hasStay = await ensureColdRoomStay(pool);
+            // a material made from another one (split / "แปรสภาพ") copies the first cold-room time: when it has no trolley of its own, take the trolley of the
+            // History row of the same raw material (rmfp_id) with the same first entry time — hist_id is the clustered key and rows of one lot are created
+            // minutes apart, so the +-3000 window is a cheap seek
+            const siblingTroSql = `(SELECT TOP 1 hs.tro_id FROM History hs WITH (NOLOCK)
+                JOIN TrolleyRMMapping ms WITH (NOLOCK) ON ms.mapping_id = hs.mapping_id
+                WHERE hs.hist_id BETWEEN h.hist_id - 3000 AND h.hist_id + 3000 AND hs.tro_id IS NOT NULL
+                  AND hs.come_cold_date = h.come_cold_date AND ms.rmfp_id = rmm.rmfp_id)`;
             // Use converted variables for page and pageSize
             const offset = (pageNum - 1) * pageSizeNum;
 
@@ -7843,7 +7850,8 @@ ORDER BY rmm.mapping_id DESC
                     rm.mat_name LIKE @searchTerm OR rm.mat LIKE @searchTerm
                     OR h.tro_id LIKE @searchTerm
                     ${hasStay ? `OR EXISTS (SELECT 1 FROM ColdRoomStay stq WITH (NOLOCK) WHERE stq.mapping_id = h.mapping_id AND stq.tro_id LIKE @searchTerm)
-                    OR (h.tro_id IS NULL AND EXISTS (SELECT 1 FROM History hq WITH (NOLOCK) WHERE hq.mapping_id = rmm.from_mapping_id AND hq.tro_id LIKE @searchTerm))` : ""}
+                    OR (h.tro_id IS NULL AND EXISTS (SELECT 1 FROM History hq WITH (NOLOCK) WHERE hq.mapping_id = rmm.from_mapping_id AND hq.tro_id LIKE @searchTerm))
+                    OR (h.tro_id IS NULL AND h.come_cold_date IS NOT NULL AND ${siblingTroSql} LIKE @searchTerm)` : ""}
                     OR CAST(rmm.mapping_id AS VARCHAR(20)) LIKE @searchTerm
                     OR p.doc_no LIKE @searchTerm
                     OR h.hu LIKE @searchTerm
@@ -8003,7 +8011,8 @@ ORDER BY rmm.mapping_id DESC
                 p.doc_no + ' (' + h.rmm_line_name + ')' AS code,
                 ${hasStay ? `COALESCE(h.tro_id,
                     (SELECT TOP 1 stt.tro_id FROM ColdRoomStay stt WITH (NOLOCK) WHERE stt.mapping_id = h.mapping_id ORDER BY stt.in_at DESC),
-                    (SELECT TOP 1 hf.tro_id FROM History hf WITH (NOLOCK) WHERE hf.mapping_id = rmm.from_mapping_id AND hf.tro_id IS NOT NULL)) AS trolleyId,` : "h.tro_id AS trolleyId,"}
+                    (SELECT TOP 1 hf.tro_id FROM History hf WITH (NOLOCK) WHERE hf.mapping_id = rmm.from_mapping_id AND hf.tro_id IS NOT NULL),
+                    ${siblingTroSql}) AS trolleyId,` : "h.tro_id AS trolleyId,"}
                 k.pick_slot_id AS slot_id,
                 h.weight_RM AS weight,
                 h.tray_count AS trayCount,
