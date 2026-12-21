@@ -821,112 +821,65 @@ const MaterialItem = ({
               ประวัติการเข้า-ออกห้องเย็น
             </Typography>
 
-            {/* แสดงประวัติการเข้าห้องเย็นก่อน */}
-            {entryExitHistory.filter(entry => entry.type === 'enterColdRoom').map((entry, idx) => (
-              <Box key={`enter-${idx}`} sx={{
-                mb: 0,
-                mt: 0,
-                py: 0.5,
-                borderTop: idx > 0 ? '1px dotted #eee' : 'none',
-                '@media print': {
-                  marginBottom: '2px',
-                  marginTop: '2px',
-                  paddingTop: '1px',
-                  paddingBottom: '1px',
-                },
-              }}>
-                <Box sx={{
+            {/* เรียงทีละรอบ: เข้า → ออก (รอบ 1) แล้วค่อยรอบ 2, 3 */}
+            {[...new Set(entryExitHistory.map((entry) => entry.sequence))].sort((x, y) => x - y).map((seq, idx) => {
+              const enter = entryExitHistory.find((entry) => entry.type === 'enterColdRoom' && entry.sequence === seq);
+              const exit = entryExitHistory.find((entry) => entry.type !== 'enterColdRoom' && entry.sequence === seq);
+              const operatorOf = (entry) => (entry.operator && entry.operator !== "unspecified" ? entry.operator : "-");
+              return (
+                <Box key={`round-${seq}`} sx={{
                   mb: 0,
+                  mt: 0,
+                  py: 0.5,
+                  borderTop: idx > 0 ? '1px dotted #eee' : 'none',
                   '@media print': {
-                    marginBottom: '1px',
+                    marginBottom: '2px',
+                    marginTop: '2px',
+                    paddingTop: '1px',
+                    paddingBottom: '1px',
                   },
                 }}>
-                  <InlineInfoItem
-                    label={`เวลาเข้าห้องเย็น (ครั้งที่ ${entry.sequence})`}
-                    value={formatThaiDateTime(entry.time) + " น."}
-                    fontSizes={fontSizes}
-                  />
-                </Box>
-
-                <Box sx={{
-                  mb: 0.5,
-                  '@media print': {
-                    marginBottom: '1px',
-                  },
-                }}>
-                  <InlineInfoItem
-                    label="ผู้ทำรายการ"
-                    value={entry.operator && entry.operator !== "unspecified" ? entry.operator : "-"}
-                    fontSizes={fontSizes}
-                  />
-                </Box>
-              </Box>
-            ))}
-
-            {/* จากนั้นแสดงประวัติการออกห้องเย็น */}
-            {entryExitHistory.filter(entry => entry.type !== 'enterColdRoom').map((entry, idx) => (
-              <Box key={`exit-${idx}`} sx={{
-                mb: 1,
-                mt: 1,
-                py: 0.5,
-                borderTop: '1px dotted #eee',
-                '@media print': {
-                  marginBottom: '2px',
-                  marginTop: '2px',
-                  paddingTop: '1px',
-                  paddingBottom: '1px',
-                },
-              }}>
-                <Box sx={{
-                  mb: 0.5,
-                  '@media print': {
-                    marginBottom: '1px',
-                  },
-                }}>
-                  <InlineInfoItem
-                    label={`เวลาออกห้องเย็น (ครั้งที่ ${entry.sequence})`}
-                    value={formatThaiDateTime(entry.time) + " น."}
-                    fontSizes={fontSizes}
-                  />
-                </Box>
-
-                <Box sx={{
-                  mb: 0.5,
-                  '@media print': {
-                    marginBottom: '1px',
-                  },
-                }}>
-                  <InlineInfoItem
-                    label="ผู้ทำรายการ"
-                    value={entry.operator && entry.operator !== "unspecified" ? entry.operator : "-"}
-                    fontSizes={fontSizes}
-                  />
-                </Box>
-
-                {/* แสดง DCS สำหรับการออกห้องเย็นแต่ละครั้ง */}
-                {entryExitHistory.find(enter =>
-                  enter.type === 'enterColdRoom' && enter.sequence === entry.sequence
-                ) && (
-                    <Box sx={{
-                      mb: 0.5,
-                      '@media print': {
-                        marginBottom: '1px',
-                      },
-                    }}>
-                      <InlineInfoItem
-                        label={`DCS ครั้งที่ ${entry.sequence}`}
-                        value={calculateDCS(
-                          entryExitHistory.find(enter =>
-                            enter.type === 'enterColdRoom' && enter.sequence === entry.sequence
-                          ).time,
-                          entry.time
-                        )}
-                        fontSizes={fontSizes}
-                      />
-                    </Box>
+                  {enter && (
+                    <>
+                      <Box sx={{ mb: 0, '@media print': { marginBottom: '1px' } }}>
+                        <InlineInfoItem
+                          label={`เวลาเข้าห้องเย็น (ครั้งที่ ${seq})`}
+                          value={formatThaiDateTime(enter.time) + " น."}
+                          fontSizes={fontSizes}
+                        />
+                      </Box>
+                      <Box sx={{ mb: 0.5, '@media print': { marginBottom: '1px' } }}>
+                        <InlineInfoItem label="ผู้ทำรายการ" value={operatorOf(enter)} fontSizes={fontSizes} />
+                      </Box>
+                    </>
                   )}
-              </Box>
-            ))}
+                  {exit && (
+                    <>
+                      <Box sx={{ mb: 0.5, '@media print': { marginBottom: '1px' } }}>
+                        <InlineInfoItem
+                          label={`เวลาออกห้องเย็น (ครั้งที่ ${seq})`}
+                          value={formatThaiDateTime(exit.time) + " น."}
+                          fontSizes={fontSizes}
+                        />
+                      </Box>
+                      <Box sx={{ mb: 0.5, '@media print': { marginBottom: '1px' } }}>
+                        <InlineInfoItem label="ผู้ทำรายการ" value={operatorOf(exit)} fontSizes={fontSizes} />
+                      </Box>
+                      {/* แสดง DCS สำหรับการออกห้องเย็นแต่ละครั้ง */}
+                      {enter && (
+                        <Box sx={{ mb: 0.5, '@media print': { marginBottom: '1px' } }}>
+                          <InlineInfoItem
+                            label={`DCS ครั้งที่ ${seq}`}
+                            value={calculateDCS(enter.time, exit.time)}
+                            fontSizes={fontSizes}
+                          />
+                        </Box>
+                      )}
+                    </>
+                  )}
+                </Box>
+              );
+            })}
           </>
         ) : (
           <Box sx={{

@@ -409,6 +409,14 @@ const isPouchSachetLine = (lineName) => /pouch|sachet|auto/i.test(lineName || ''
 // เพราะตัวนั้นยังต้องใช้คุมคอลัมน์ Ink/Roll No./Side ที่อื่นอยู่ ห้ามไปแก้ตัวนั้น
 const isSachetLine = (lineName) => /sachet/i.test(lineName || '');
 
+// ชื่อไลน์ที่แสดงในตาราง: ไลน์ Sachet ที่เลือกเครื่องแล้วต่อเลขเครื่องท้ายชื่อ เช่น "Pouch Sachet 1"
+const lineDisplayName = (r) => {
+  const name = r?.line_name || '';
+  if (!name) return '-';
+  const num = String(r?.machine_name || '').match(/(\d+)\s*$/);
+  return isSachetLine(name) && num ? `${name} ${num[1]}` : name;
+};
+
 // ─── Cup 4 / Cup 5 detection ───────────────────────────────────────────────────
 // ไลน์ Cup 4 / Cup 5 ต้องใช้คอลัมน์ รับ / ใช้ / เสีย / คงเหลือ (แต่ไม่ต้องมี Ink / Roll No. / Side)
 // ใช้ (?!\d) กันไม่ให้ไปจับ Cup 40, Cup 51 ฯลฯ
@@ -950,7 +958,7 @@ const ReportListTable = ({ reports, onRowClick, onDelete, onEdit }) => {
               <TableCell sx={cellSx} onClick={() => onRowClick(r)}>
                 <Chip label={pkgLabel(r.package_type, t)} size="small" sx={{ fontSize: '11px', height: '20px', backgroundColor: '#e3f2fd', color: '#1565C0' }} />
               </TableCell>
-              <TableCell sx={cellSx} onClick={() => onRowClick(r)}>{r.line_name || '-'}</TableCell>
+              <TableCell sx={cellSx} onClick={() => onRowClick(r)}>{lineDisplayName(r)}</TableCell>
               <TableCell sx={cellSx} onClick={() => onRowClick(r)}>{r.reported_by || '-'}</TableCell>
               <TableCell sx={cellSx} onClick={() => onRowClick(r)}>{r.qc_supervisor || '-'}</TableCell>
               <TableCell sx={{ ...cellSx, minWidth: 100 }}>
@@ -1006,7 +1014,7 @@ const DoneHistoryTable = ({ rows, onRowClick, onDelete, showMatches = false }) =
               <TableCell sx={cellSx} onClick={() => onRowClick(r)}>
                 <Chip label={pkgLabel(r.package_type, t)} size="small" sx={{ fontSize: '11px', height: '20px', backgroundColor: '#e3f2fd', color: '#1565C0' }} />
               </TableCell>
-              <TableCell sx={cellSx} onClick={() => onRowClick(r)}>{r.line_name || '-'}</TableCell>
+              <TableCell sx={cellSx} onClick={() => onRowClick(r)}>{lineDisplayName(r)}</TableCell>
               <TableCell sx={{ ...cellSx, fontWeight: 600, color: r._code !== '-' ? '#1565C0' : '#bbb' }} onClick={() => onRowClick(r)}>
                 {r._code}
               </TableCell>

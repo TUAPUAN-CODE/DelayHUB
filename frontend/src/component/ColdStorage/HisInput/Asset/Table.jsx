@@ -21,6 +21,7 @@ import SensorsIcon from '@mui/icons-material/Sensors';
 import PrintIcon from '@mui/icons-material/Print';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
 import ModalPrint from './ModalPrint';
+import { dropSupersededRows, mergeTripsByExit } from './tripGroups';
 
 import withTableTools from "../../../Layout/withTableTools";
 // จัดรูปแบบวันที่
@@ -307,7 +308,7 @@ const ColdStorageTable = ({
     };
     const groupByTrolley = () => {
       const byTrolley = new Map();
-      filteredData.forEach((item) => {
+      dropSupersededRows(filteredData).forEach((item) => {
         const list = byTrolley.get(item.trolleyId) ?? [];
         list.push({ item, t: tripTimeOf(item) });
         byTrolley.set(item.trolleyId, list);
@@ -340,7 +341,7 @@ const ColdStorageTable = ({
       });
 
       // newest trip first, like the history list from the server
-      return trips.sort((x, y) => (y.tripStart ?? 0) - (x.tripStart ?? 0));
+      return mergeTripsByExit(trips).sort((x, y) => (y.tripStart ?? 0) - (x.tripStart ?? 0));
     };
 
     setGroupedData(groupByTrolley());
