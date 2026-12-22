@@ -46,6 +46,7 @@ const PUBLIC_ROUTES = [
   ["GET", /^\/metrics$/], // ตรวจกุญแจ METRICS_KEY / IP ภายในเองใน route
   ["GET", /^\/api-docs/],
   ["GET", /^\/api\/export\/mapping\/\d+$/], // DocHUB สแกน QR สลีป: ตรวจกุญแจ EXPORT_API_KEY เองใน routes/ExportRoutes.js
+  ["GET", /^\/api\/export\/lines$/], // DocHUB RFT Report: ทะเบียนไลน์ — ตรวจกุญแจ EXPORT_API_KEY เองใน routes/ExportRoutes.js
   ["GET", /^\/api\/export\/f3pfpf67(\/template\.xlsx)?$/], // DocHUB: ตรวจกุญแจ EXPORT_API_KEY เองใน routes/ExportRoutes.js
   ["GET", /^\/api\/export\/cold-qc$/], // DocHUB แดชบอร์ด Delay Cold Storage: ตรวจกุญแจ EXPORT_API_KEY เองใน routes/ExportRoutes.js
 ];

@@ -92,7 +92,14 @@ const waitLoaded = async (win) => {
   await new Promise((ok) => win.requestAnimationFrame(() => win.requestAnimationFrame(ok)));
 };
 
+// Android (Chrome -> Android print dialog -> Thermal Labeler app): win.print() returns at once there and the dialog
+// renders the iframe AFTER that, so removing the iframe 1 s later printed a blank page. On Android the iframe is kept
+// until the next print (or 2 minutes), on Windows it is removed as before.
+const IS_ANDROID = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent || "");
+let lastAndroidFrame = null;
+
 export const printInIframe = async (root) => {
+  if (lastAndroidFrame) { try { lastAndroidFrame.remove(); } catch { /* gone */ } lastAndroidFrame = null; }
   const { links, css } = collectCss();
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
@@ -119,7 +126,12 @@ body::before { display: none !important; }</style>
     win.focus();
     win.print(); // blocks until the print dialog is closed
   } finally {
-    setTimeout(() => frame.remove(), 1000);
+    if (IS_ANDROID) {
+      lastAndroidFrame = frame;
+      setTimeout(() => { if (lastAndroidFrame === frame) { frame.remove(); lastAndroidFrame = null; } }, 120000);
+    } else {
+      setTimeout(() => frame.remove(), 1000);
+    }
     // slip screens close themselves on "afterprint" of the page: the iframe printed instead of the page, so tell them
     try { window.dispatchEvent(new Event("afterprint")); } catch { /* old browser */ }
   }
