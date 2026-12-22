@@ -48,6 +48,7 @@ import { buildRows, statusOf, setStatusRole } from "./buildRows";
 import StatusOrderSettings, { fullStatusOrder } from "./StatusOrderSettings";
 import StatusStyleSettings, { statusLook } from "./StatusStyleSettings";
 import RowColorSettings from "./RowColorSettings";
+import SlipFlagSettings from "./SlipFlagSettings";
 import { planStamp } from "../../ColdStorages/SapSheet/Asset/sapTimeline";
 // tools that already exist as flows of each Role
 import PackFlows from "../../Pack/ManageRawmat/Asset/flow/PackFlows";
@@ -747,6 +748,7 @@ const ParentComponent = ({ role, view = "work" }) => {
     { key: "statusOrder", label: "ลำดับสถานะ", node: <StatusOrderSettings savedOrder={globalOrder} labels={globalSettings.statusLabels} onSaved={setGlobalSettings} /> },
     { key: "statusStyle", label: "ชื่อและสีสถานะ", node: <StatusStyleSettings settings={globalSettings} defaults={statusDefaults} onSaved={setGlobalSettings} /> },
     { key: "rowColors", label: "สีแถวเขียวเหลืองแดง", node: <RowColorSettings settings={globalSettings} onSaved={setGlobalSettings} /> },
+    { key: "slipFlags", label: "สลีปห้องเย็น", node: <SlipFlagSettings settings={globalSettings} onSaved={setGlobalSettings} /> },
   ], [lineNames, globalOrder, globalSettings, statusDefaults]);
   const sharedGrid = { detailTabs: MIX_TABS, rowPalette: globalSettings.rowColors, columns, groups: GROUPS, defaultVisible: defVisible, prepareRows: prepareSheetRows, colorSettings: settingPages, onCellEdit: editMode ? openCellEdit : undefined, ensureVisible: ensureForRole, columnOrder: "registry" };
 

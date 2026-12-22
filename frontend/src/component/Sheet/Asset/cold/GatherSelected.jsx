@@ -49,6 +49,7 @@ const GatherSelected = ({ onClose, rows, trolleys, role, onDone }) => {
   const [loadingTargets, setLoadingTargets] = useState(true);
   const [roomId, setRoomId] = useState("");
   const [weights, setWeights] = useState(() => Object.fromEntries(rows.map((r) => [r.mapping_id, String(r.weight_RM)])));
+  const [trays, setTrays] = useState({}); // จำนวนถาดที่ผู้ใช้พิมพ์เอง { mapping_id: text } — ไม่พิมพ์ = ตามสัดส่วนน้ำหนัก
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [failed, setFailed] = useState([]);
@@ -97,6 +98,19 @@ const GatherSelected = ({ onClose, rows, trolleys, role, onDone }) => {
     if (target && String(r.tro_id) === String(target.tro_id)) return "อยู่ในรถเข็นนี้แล้ว";
     return "";
   };
+  // จำนวนถาดของรายการ: ที่พิมพ์เอง หรือตามสัดส่วนน้ำหนักที่ย้าย (ตรงกับที่ backend คิดเมื่อไม่ส่งค่า)
+  const trayTotal = (r) => (Number.isFinite(Number(r.tray_count)) && r.tray_count !== null && r.tray_count !== "" ? Number(r.tray_count) : null);
+  const trayDefault = (r) => {
+    const t = trayTotal(r); const w = parseFloat(weights[r.mapping_id]); const full = parseFloat(r.weight_RM);
+    return t === null || !(w > 0) || !(full > 0) ? "" : String(Math.min(t, Math.ceil(t * (w / full))));
+  };
+  const trayValue = (r) => (trays[r.mapping_id] !== undefined ? trays[r.mapping_id] : trayDefault(r));
+  const trayError = (r) => {
+    const t = trayTotal(r); const raw = String(trayValue(r)).trim();
+    if (t === null || raw === "") return "";
+    if (!/^\d+$/.test(raw)) return "ต้องเป็นจำนวนเต็ม";
+    return Number(raw) > t ? `เกิน (มี ${t})` : "";
+  };
   const freeRoom = targets.rooms.find((x) => x.cs_id === roomId);
   const roomError = target?.isFree && !freeRoom ? "ไม่มีห้องเย็นที่มีช่องว่าง" : "";
 
@@ -122,7 +136,7 @@ const GatherSelected = ({ onClose, rows, trolleys, role, onDone }) => {
   } else if (targetOther) {
     planError = `รถเข็น ${liveTarget.tro_id} มีวัตถุดิบ ${planText(targetOther)} อยู่แล้ว — ${diffText(targetOther, setPlan)} กับวัตถุดิบที่เลือก (${planText(setPlan)})`;
   }
-  const hasError = rows.some((r) => weightError(r)) || Boolean(roomError) || Boolean(planError);
+  const hasError = rows.some((r) => weightError(r) || trayError(r)) || Boolean(roomError) || Boolean(planError);
 
   // tablet: the trolley number typed in the box (not picked from the list) is lost when the box loses focus — take it when it is one trolley
   const pickTyped = (e) => {
@@ -157,6 +171,7 @@ const GatherSelected = ({ onClose, rows, trolleys, role, onDone }) => {
         const res = await axios.put(`${API_URL}/api/coldstorage/addRawMatToTrolley`, {
           source_tro_id: r.tro_id, target_tro_id: dest.tro_id, weight: parseFloat(weights[r.mapping_id]), slot_id: dest.slot_id,
           rmfp_id: r.rmfp_id, mix_code: r.mix_code, mapping_id: r.mapping_id, isMixed: Boolean(r.mix_code), same_plan: true,
+          ...(trayTotal(r) !== null && String(trayValue(r)).trim() !== "" ? { tray_count: Number(trayValue(r)) } : {}),
         });
         if (!res.data?.success) throw new Error(res.data?.error || "ไม่สำเร็จ");
         ok += 1;
@@ -206,7 +221,7 @@ const GatherSelected = ({ onClose, rows, trolleys, role, onDone }) => {
             {plans.length > 1 && plans.map((p) => <div key={planKey(p)} style={{ fontSize: 12 }}>• {planText(p)}: {p.count} รายการ</div>)}
           </Alert>
         )}
-        <Typography sx={{ fontWeight: 600, mt: 2, mb: 0.5 }}>น้ำหนักที่จะย้ายของแต่ละวัตถุดิบ</Typography>
+        <Typography sx={{ fontWeight: 600, mt: 2, mb: 0.5 }}>จำนวนถาด และน้ำหนักที่จะย้ายของแต่ละวัตถุดิบ</Typography>
         {rows.map((r) => {
           const err = weightError(r);
           return (
@@ -218,6 +233,14 @@ const GatherSelected = ({ onClose, rows, trolleys, role, onDone }) => {
                 </Typography>
                 <Typography sx={{ fontSize: 12, fontWeight: 600, color: plans.length > 1 ? "#B42318" : "#344054" }} noWrap>{planText(planOf(r))}</Typography>
               </Box>
+              {trayTotal(r) !== null && (
+                <TextField
+                  size="small" value={trayValue(r)} error={Boolean(trayError(r))} helperText={trayError(r) || " "} disabled={running}
+                  onChange={(e) => setTrays((t) => ({ ...t, [r.mapping_id]: e.target.value }))}
+                  sx={{ width: 120, "& .MuiFormHelperText-root": { mt: 0.25, fontSize: 11 } }} inputProps={{ inputMode: "numeric" }}
+                  InputProps={{ endAdornment: <InputAdornment position="end">ถาด</InputAdornment> }}
+                />
+              )}
               <TextField
                 size="small" value={weights[r.mapping_id] ?? ""} error={Boolean(err)} helperText={err || " "} disabled={running}
                 onChange={(e) => setWeights((w) => ({ ...w, [r.mapping_id]: e.target.value }))}

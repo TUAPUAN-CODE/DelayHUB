@@ -63,7 +63,7 @@ const ColdSlipPrint = ({ tro_id, onClose }) => {
   if (state.data) {
     return (
       <Suspense fallback={null}>
-        <PrintModal open data={state.data} onClose={onClose} hideExit />
+        <PrintModal open data={state.data} onClose={onClose} hideExit slipTitle="สลีปจัดชุด" />
       </Suspense>
     );
   }

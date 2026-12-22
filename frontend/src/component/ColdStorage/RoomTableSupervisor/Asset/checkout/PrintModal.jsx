@@ -1,5 +1,5 @@
 import { FlowNoValue } from "../../../../Layout/FlowNo";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useRef as useSlipRef } from "react";
 import SlipPrintSettings from "../../../../Layout/SlipPrintSettings";
 import { printSlip } from "../../../../../services/slipPrint";
@@ -8,6 +8,9 @@ import axios from "axios";
 import { QRCodeCanvas } from "qrcode.react";
 import { RemarkCsLine, loadRemarkCs, StuffChunkLines } from "../../../../Layout/RemarkCs";
 import ColdStaySlip, { roundDcs } from "../../../../Layout/ColdStaySlip";
+import { getUnlockToken } from "../../../../../services/authClient";
+import { useSlipFlags } from "./slipFlags";
+import SlipEditPanel from "./SlipEditPanel";
 axios.defaults.withCredentials = true;
 
 const API_URL = import.meta.env.VITE_API_URL;
@@ -34,7 +37,19 @@ const getEarliestComeColdDate = (data) => {
 // headless: the same slip without a dialog (used by the RFID auto print: RFIDSlipPrintService renders it off screen and sends it to the Print Agent,
 // so the slip of the RFID scan and the slip after a check-out on screen are the very same component). onReady(el) is called once the history is loaded.
 // hideExit: the slip printed from a trolley that is still in the cold room (no exit time yet / no check-out): the "เวลาออก" lines are left out
-const PrintModal = ({ open, onClose, data, headless = false, onReady, hideExit = false }) => {
+// slipTitle: a line under the trolley number ("สลีปจัดชุด" when the slip is printed from the Sheet "ปริ้นสลีป" button)
+const PrintModal = ({ open, onClose, data: dataProp, headless = false, onReady, hideExit = false, slipTitle = "" }) => {
+    const flags = useSlipFlags(open);                       // Sheet › Setting › สลีปห้องเย็น: editInModal / fifoNotice
+    const [patches, setPatches] = useState({});             // values saved from the edit panel: { mapping_id: { column: value } }
+    const [editing, setEditing] = useState(false);
+    // the saved values are shown on the slip at once; the history (PF in / out, prepare time) is read again because `data` changes
+    const data = useMemo(() => {
+        if (!dataProp || !Object.keys(patches).length) return dataProp;
+        if (dataProp.materials && dataProp.materials.length > 0) return { ...dataProp, materials: dataProp.materials.map((m) => (patches[m.mapping_id] ? { ...m, ...patches[m.mapping_id] } : m)) };
+        return patches[dataProp.mapping_id] ? { ...dataProp, ...patches[dataProp.mapping_id] } : dataProp;
+    }, [dataProp, patches]);
+    // Supervisor / Master (wp_id 6 / 8) or somebody who unlocked the Setting page: the same permit as PATCH /api/sheet/edit
+    const mayEdit = ["6", "8"].includes(String(localStorage.getItem("wp_id") ?? "").trim()) || !!getUnlockToken();
     const paperRef = useSlipRef(null); // the dialog paper: the slip that is sent to the Print Agent
     const [coldHistory, setColdHistory] = useState([]);
     const [isLoading, setIsLoading] = useState(false);
@@ -424,6 +439,30 @@ const PrintModal = ({ open, onClose, data, headless = false, onReady, hideExit =
                     <SlipPrintSettings />
                 </Box>
 
+                {flags.editInModal && mayEdit && !headless && (
+                    <Box className="no-print" sx={{ width: "100%", mb: 1.5, '@media print': { display: 'none' } }}>
+                        <Button variant="outlined" color="warning" fullWidth onClick={() => setEditing((v) => !v)} sx={{ height: 38 }}>
+                            {editing ? "ปิดส่วนแก้ไข" : "แก้ไขข้อมูลบนสลีป (น้ำหนัก / จำนวนถาด / เวลา)"}
+                        </Button>
+                    </Box>
+                )}
+                {editing && flags.editInModal && mayEdit && !headless && (
+                    <SlipEditPanel
+                        materials={((data?.materials && data.materials.length > 0) ? data.materials : [data]).map((m, i) => {
+                            const h = coldHistory.find((x) => x.materialIndex === i) || coldHistory[i];
+                            return { ...m, name: m.materialName || m.mat_name || m.mat, history: h?.history || [], history2: h?.history2 || [], rmit_date: h?.rmit_date ?? m.rmit_date };
+                        })}
+                        onSaved={(done) => setPatches((p) => {
+                            const next = { ...p };
+                            Object.entries(done).forEach(([id, ch]) => {
+                                const shown = Object.fromEntries(Object.entries(ch).filter(([c]) => ["weight_RM", "tray_count", "withdraw_date", "cooked_date", "rmit_date"].includes(c)));
+                                next[id] = { ...(next[id] || {}), ...shown };
+                            });
+                            return next;
+                        })}
+                    />
+                )}
+
                 {/* Header Section */}
                 <Box sx={{
                     width: "100%",
@@ -488,6 +527,9 @@ const PrintModal = ({ open, onClose, data, headless = false, onReady, hideExit =
                             </Box>
                         </Box>
                     </Box>
+                    {slipTitle && (
+                        <Typography sx={{ fontWeight: 700, fontSize: "20px", mt: 0.5, '@media print': { fontSize: fontSizes.header.print, marginTop: '1px' } }}>{slipTitle}</Typography>
+                    )}
                 </Box>
 
                 <Divider sx={{
@@ -620,7 +662,7 @@ const PrintModal = ({ open, onClose, data, headless = false, onReady, hideExit =
                                     fontSizes={fontSizes}
                                     Location={Location}
                                     hideExit={hideExit}
-                                    notFifo={notFifo.has(String(item.mapping_id))}
+                                    notFifo={flags.fifoNotice && notFifo.has(String(item.mapping_id))}
                                 />
                             );
                         })
