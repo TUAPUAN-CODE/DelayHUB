@@ -8,7 +8,6 @@ import axios from "axios";
 import { QRCodeCanvas } from "qrcode.react";
 import { RemarkCsLine, loadRemarkCs, StuffChunkLines } from "../../../../Layout/RemarkCs";
 import ColdStaySlip, { roundDcs } from "../../../../Layout/ColdStaySlip";
-import { getUnlockToken } from "../../../../../services/authClient";
 import { useSlipFlags } from "./slipFlags";
 import SlipEditPanel from "./SlipEditPanel";
 axios.defaults.withCredentials = true;
@@ -48,8 +47,8 @@ const PrintModal = ({ open, onClose, data: dataProp, headless = false, onReady, 
         if (dataProp.materials && dataProp.materials.length > 0) return { ...dataProp, materials: dataProp.materials.map((m) => (patches[m.mapping_id] ? { ...m, ...patches[m.mapping_id] } : m)) };
         return patches[dataProp.mapping_id] ? { ...dataProp, ...patches[dataProp.mapping_id] } : dataProp;
     }, [dataProp, patches]);
-    // Supervisor / Master (wp_id 6 / 8) or somebody who unlocked the Setting page: the same permit as PATCH /api/sheet/edit
-    const mayEdit = ["6", "8"].includes(String(localStorage.getItem("wp_id") ?? "").trim()) || !!getUnlockToken();
+    // the edit button follows the switch only; PATCH /api/sheet/edit checks the Role (Supervisor / Master) and the error is shown in the panel
+    const mayEdit = true;
     const paperRef = useSlipRef(null); // the dialog paper: the slip that is sent to the Print Agent
     const [coldHistory, setColdHistory] = useState([]);
     const [isLoading, setIsLoading] = useState(false);
