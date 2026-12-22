@@ -1192,7 +1192,8 @@ WHERE
                 mix_code,
                 mapping_id,
                 isMixed,
-                same_plan
+                same_plan,
+                tray_count: trayOverride
             } = req.body;
 
             if (!source_tro_id || !target_tro_id || !weight || !slot_id) {
@@ -1303,7 +1304,10 @@ WHERE
                 }
 
                 const weightRatio = weightNum / currentTotalWeight;
-                const traysToMove = Math.ceil(existingTrayCount * weightRatio);
+                // "จัดชุด": the user may type the number of trays that go to the new trolley (0 … trays on the source); else it is prorated by weight
+                const trayTyped = trayOverride === undefined || trayOverride === null || trayOverride === "" ? null : Number(trayOverride);
+                if (trayTyped !== null && (!Number.isInteger(trayTyped) || trayTyped < 0 || trayTyped > Number(existingTrayCount || 0))) throw new Error(`จำนวนถาดต้องเป็นจำนวนเต็ม 0-${Number(existingTrayCount || 0)}`);
+                const traysToMove = trayTyped !== null ? trayTyped : Math.ceil(existingTrayCount * weightRatio);
 
                 // ดึงข้อมูลประวัติต้นทาง
                 const historyResult = await new sql.Request(transaction)
