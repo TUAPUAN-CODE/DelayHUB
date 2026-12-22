@@ -4,6 +4,7 @@ import { Alert, Box, Button, CircularProgress, Paper, Switch, TextField, Typogra
 import SaveIcon from "@mui/icons-material/Save";
 import Header from "../../Layout/Header";
 import Buttom from "../../Layout/Buttom";
+import SlipFlagSettings from "../../Sheet/Asset/SlipFlagSettings";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -21,14 +22,17 @@ const SettingPage = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState(null);        // { severity, text }
+  const [globalSettings, setGlobalSettings] = useState(null); // GET /api/sheet/global-settings (slipFlags = switches of the cold-room Check Out slip)
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [wp, cfg] = await Promise.all([
+      const [wp, cfg, gs] = await Promise.all([
         axios.get(`${API_URL}/api/get/workplaces`),
         axios.get(`${API_URL}/api/sheet/done-settings`),
+        axios.get(`${API_URL}/api/sheet/global-settings`).catch((err) => { console.error("Setting global-settings load error:", err); return null; }),
       ]);
+      setGlobalSettings(gs?.data?.data ?? null);
       const list = (wp.data?.data ?? []).map((w) => ({ wp_id: Number(w.wp_id), wp_name: w.wp_name })).sort((a, b) => a.wp_id - b.wp_id);
       const roles = cfg.data?.data?.roles ?? {};
       setWorkplaces(list);
@@ -129,6 +133,12 @@ const SettingPage = () => {
           )}
           {result && <Alert severity={result.severity} sx={{ mt: 2 }}>{result.text}</Alert>}
         </Paper>
+        {!loading && (
+          <Paper variant="outlined" sx={{ p: 3, mt: 2 }}>
+            <Typography sx={{ fontSize: 17, fontWeight: 700, mb: 0.5 }}>สลีป Check Out ห้องเย็น</Typography>
+            <SlipFlagSettings settings={globalSettings} onSaved={setGlobalSettings} />
+          </Paper>
+        )}
       </main>
       <main className="max-w-8xl mx-auto py-1 px-1 lg:px-8">
         <Buttom title="Copyright © 2025 i-Tail Corporation Public Company Limited. All right reserved" />
