@@ -284,12 +284,30 @@ export const reportColdCols = (row, mapped = getRemappedRow(row)) => {
   const out = (r) => (r?.out && r.out !== '-' ? r.out : null);
   return { B: r1?.in ?? null, C: out(r1), D: r2?.in ?? null, E: out(r2) };
 };
+// รอบห้องเย็นที่ซ้อนทับกันในเวลา (เช่น บันทึกซ้ำทั้งช่อง small และ cs_ ของการจอดครั้งเดียวกัน) รวมเป็นช่วงเดียว กันนับเวลาในห้องเย็นซ้ำและกันช่วงนอกห้องเย็นเพี้ยน
+const mergeOverlappingStays = (pairs) => {
+  const out = [];
+  pairs.forEach((p) => {
+    const last = out[out.length - 1];
+    const lastOpen = last && (!last.out || last.out === '-');
+    const pIn = new Date(p.in); const lastOut = last && !lastOpen ? new Date(last.out) : null;
+    if (last && (lastOpen || (!isNaN(pIn) && lastOut && !isNaN(lastOut) && pIn < lastOut))) {
+      if (lastOpen) return; // เปิดค้างอยู่แล้ว รอบถัดมาอยู่ในช่วงนั้น
+      const pOut = p.out && p.out !== '-' ? new Date(p.out) : null;
+      if (!pOut) last.out = p.out; // รอบที่ซ้อนยังไม่ออก → ช่วงรวมยังเปิดอยู่
+      else if (!isNaN(pOut) && pOut > lastOut) last.out = p.out;
+      return;
+    }
+    out.push({ ...p });
+  });
+  return out;
+};
 export const insideColdMinutes = (mapped) => {
   let total = 0; let has = false;
   // the time spent in a large room that does not count Delay (temp below -18 °C, backend lib/noDcsRooms.js) is taken out of the round
   // it belongs to: row.cold_stays = the rooms the material stayed in (backend lib/coldRoomStay.js; rows from before it have none = whole round)
   const stays = rowColdStays(ROW_OF.get(mapped));
-  sortedColdStays(mapped).forEach((p) => {
+  mergeOverlappingStays(sortedColdStays(mapped)).forEach((p) => {
     const out = p.out && p.out !== '-' ? p.out : mapped._now;
     const d = out ? calculateMinutesDifference(p.in, out) : null;
     if (d !== null) { total += Math.max(0, d - noDcsMinutes(p.in, out, stays)); has = true; }
@@ -297,7 +315,7 @@ export const insideColdMinutes = (mapped) => {
   return has ? total : null;
 };
 export const outsideColdMinutes = (mapped) => {
-  const pairs = sortedColdStays(mapped);
+  const pairs = mergeOverlappingStays(sortedColdStays(mapped));
   if (!pairs.length) return null;
   let total = 0; let has = false;
   for (let i = 0; i < pairs.length; i += 1) {
