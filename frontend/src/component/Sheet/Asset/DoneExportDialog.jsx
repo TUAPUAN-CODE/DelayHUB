@@ -105,7 +105,7 @@ const DoneExportDialog = ({ open, kind, rows, defaultDate, onClose }) => {
             <MenuItem value="time">เวลาบรรจุเสร็จ</MenuItem>
             <MenuItem value="code">Code</MenuItem>
           </TextField>
-          <TextField size="small" label="Recorded by" value={f.recordedBy || ""} onChange={set("recordedBy")} InputProps={{ readOnly: !!userName() }} helperText={userName() ? "ชื่อผู้ใช้ที่ล็อกอินอยู่" : undefined} />
+          <TextField size="small" label="Recorded by" value={f.recordedBy || ""} onChange={set("recordedBy")} inputProps={{ maxLength: 50 }} helperText={userName() ? "ใส่ชื่อผู้ใช้ที่ล็อกอินอยู่ให้ แก้ไขได้" : undefined} />
           <TextField size="small" label="Reviewed by" value={f.reviewedBy || ""} onChange={set("reviewedBy")} />
           <TextField size="small" label="QC Section manager" value={f.qcManager || ""} onChange={set("qcManager")} />
         </Box>
