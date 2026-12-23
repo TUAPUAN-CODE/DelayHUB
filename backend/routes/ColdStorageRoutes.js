@@ -3,6 +3,7 @@ const { recordLineage } = require("../lib/mappingLineage");
 const { COLD_STD_SQL, COLD_TIME_SQL } = require("../lib/coldStandard");
 const { fillQcGeneralRemark } = require("../lib/qcGeneralRemark");
 const { isLargeRoom, isNoDcsRoom, coldTimeAfterMove } = require("../lib/noDcsRooms");
+const { exitTimeLock } = require("../lib/exitTimeLock");
 const { fetchStaysJson, ensureColdRoomStay } = require("../lib/coldRoomStay");
 module.exports = (io) => {
     const express = require("express");
@@ -2384,6 +2385,9 @@ ORDER BY
 
             const stamp = parseStamp(out_cold_at);
             if (stamp.error) return res.status(400).json({ success: false, error: stamp.error, message: stamp.error });
+            // an exit time other than "now" needs the Setting password (lib/exitTimeLock.js)
+            const lock = exitTimeLock(req, stamp);
+            if (lock) return res.status(403).json(lock);
 
             const pool = await connectToDatabase();
             if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });

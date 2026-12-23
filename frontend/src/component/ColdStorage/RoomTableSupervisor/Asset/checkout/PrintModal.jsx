@@ -10,6 +10,7 @@ import { RemarkCsLine, loadRemarkCs, StuffChunkLines } from "../../../../Layout/
 import ColdStaySlip, { roundDcs } from "../../../../Layout/ColdStaySlip";
 import { useSlipFlags } from "./slipFlags";
 import SlipEditPanel from "./SlipEditPanel";
+import UnlockDialog from "../../../../Sheet/Asset/UnlockDialog";
 axios.defaults.withCredentials = true;
 
 const API_URL = import.meta.env.VITE_API_URL;
@@ -40,7 +41,9 @@ const getEarliestComeColdDate = (data) => {
 const PrintModal = ({ open, onClose, data: dataProp, headless = false, onReady, hideExit = false, slipTitle = "" }) => {
     const flags = useSlipFlags(open);                       // Sheet › Setting › สลีปห้องเย็น: editInModal / fifoNotice
     const [patches, setPatches] = useState({});             // values saved from the edit panel: { mapping_id: { column: value } }
-    const [editing, setEditing] = useState(false);
+    const [editing, setEditing] = useState(false);          // opened with the password (asked every time the panel is opened)
+    const [askPassword, setAskPassword] = useState(false);
+    useEffect(() => { if (!open) { setEditing(false); setAskPassword(false); } }, [open]);
     // the saved values are shown on the slip at once; the history (PF in / out, prepare time) is read again because `data` changes
     const data = useMemo(() => {
         if (!dataProp || !Object.keys(patches).length) return dataProp;
@@ -440,11 +443,13 @@ const PrintModal = ({ open, onClose, data: dataProp, headless = false, onReady, 
 
                 {flags.editInModal && mayEdit && !headless && (
                     <Box className="no-print" sx={{ width: "100%", mb: 1.5, '@media print': { display: 'none' } }}>
-                        <Button variant="outlined" color="warning" fullWidth onClick={() => setEditing((v) => !v)} sx={{ height: 38 }}>
+                        <Button variant="outlined" color="warning" fullWidth onClick={() => (editing ? setEditing(false) : setAskPassword(true))} sx={{ height: 38 }}>
                             {editing ? "ปิดส่วนแก้ไข" : "แก้ไขข้อมูลบนสลีป (น้ำหนัก / จำนวนถาด / เวลา)"}
                         </Button>
                     </Box>
                 )}
+                <UnlockDialog open={askPassword} title="ใส่รหัสผ่านเพื่อแก้ไขข้อมูลบนสลีป" onClose={() => setAskPassword(false)}
+                    onUnlocked={() => { setAskPassword(false); setEditing(true); }} />
                 {editing && flags.editInModal && mayEdit && !headless && (
                     <SlipEditPanel
                         materials={((data?.materials && data.materials.length > 0) ? data.materials : [data]).map((m, i) => {

@@ -13,6 +13,7 @@ import ModalAlert from "../../../../../Popup/AlertSuccess";
 import FifoNotice from "../flow/FifoNotice";
 import dayjs from "dayjs";
 import StampTimeField, { stampProblem, stampText } from "../flow/StampTimeField";
+import UnlockDialog from "../../../../Sheet/Asset/UnlockDialog";
 import { calculateMaterialDelayTimeAt } from "./delayTime";
 
 const API_URL = import.meta.env.VITE_API_URL;
@@ -28,7 +29,7 @@ const QcCheck = ({
   name_edit_prod_two, name_edit_prod_three, first_prod, two_prod, three_prod,
   qccheck_cold, receiver_qc_cold, approver, production, remark_rework,
   remark_rework_cold, edit_rework, prepare_mor_night,
-  storage_purpose, depositDays, coldRemark, histamineMap, fifoWarning, outAt,
+  storage_purpose, depositDays, coldRemark, histamineMap, fifoWarning, outAt, timeUnlocked,
 }) => {
   const [showAlert, setShowAlert] = useState(false);
   const [showPrintModal, setShowPrintModal] = useState(false);
@@ -123,7 +124,8 @@ const QcCheck = ({
       deposit_days: depositDays || null,
       cold_remark: coldRemark || null,
       materials: processedMaterials.length > 0 ? processedMaterials : materials,
-      out_cold_at: stampText(outAt), // the exit time picked on the page (History out_cold_date)
+      // the exit time picked on the page (History out_cold_date) — only after the password; locked = null = the server's "now"
+      out_cold_at: timeUnlocked ? stampText(outAt) : null,
     };
 
     console.log("📤 Payload:", JSON.stringify(payload, null, 2));
@@ -263,7 +265,9 @@ const ModalEditPD = ({ open, onClose, data, onSuccess }) => {
   const [coldRemark, setColdRemark] = useState("");
   // ✅ histamineMap — { [mapping_id]: string }
   const [histamineMap, setHistamineMap] = useState({});
-  const [outAt, setOutAt] = useState(null); // date + time of the exit: now when the dialog opens, can be changed (24 h)
+  const [outAt, setOutAt] = useState(null); // date + time of the exit: now when the dialog opens, can be changed (24 h) after the password
+  const [timeUnlocked, setTimeUnlocked] = useState(false); // asked again every time the dialog opens
+  const [askPassword, setAskPassword] = useState(false);
 
   const {
     batch, mat, rmfp_id, rm_cold_status, rm_status, tro_id, slot_id,
@@ -281,7 +285,7 @@ const ModalEditPD = ({ open, onClose, data, onSuccess }) => {
     if (open) {
       setLocation(""); setoperator(""); setStoragePurpose("");
       setShowColdStorageOptions(false); setHistamineMap({}); setDepositDays("");
-      setColdRemark(""); setErrorMessage(""); setOutAt(dayjs());
+      setColdRemark(""); setErrorMessage(""); setOutAt(dayjs()); setTimeUnlocked(false); setAskPassword(false);
       const firstName = localStorage.getItem('first_name') || '';
       if (firstName) setoperator(firstName.trim());
     }
@@ -422,9 +426,16 @@ const ModalEditPD = ({ open, onClose, data, onSuccess }) => {
 
             <Divider />
             <Typography color="rgba(0,0,0,0.6)">เลขรถเข็น: {tro_id}</Typography>
-            <Box sx={{ maxWidth: 320 }}>
-              <StampTimeField label="วันเวลาออกห้องเย็น" value={outAt} onChange={setOutAt} />
+            <Box sx={{ display: "flex", gap: 1, alignItems: "flex-start", flexWrap: "wrap" }}>
+              <Box sx={{ width: 320, maxWidth: "100%" }}>
+                <StampTimeField label="วันเวลาออกห้องเย็น" value={outAt} onChange={setOutAt} disabled={!timeUnlocked} />
+              </Box>
+              {!timeUnlocked && (
+                <Button variant="outlined" color="warning" onClick={() => setAskPassword(true)} sx={{ height: 40 }}>เปลี่ยนเวลา (ใส่รหัส)</Button>
+              )}
             </Box>
+            <UnlockDialog open={askPassword} title="ใส่รหัสผ่านเพื่อเปลี่ยนเวลาออกห้องเย็น" onClose={() => setAskPassword(false)}
+              onUnlocked={() => { setAskPassword(false); setTimeUnlocked(true); }} />
             <Divider />
 
             {/* ── Location ── */}
@@ -621,6 +632,7 @@ const ModalEditPD = ({ open, onClose, data, onSuccess }) => {
         histamineMap={histamineMap}       // ✅ ส่ง map ทั้งก้อน
         fifoWarning={fifo_warning}
         outAt={outAt}
+        timeUnlocked={timeUnlocked}
         materials={processedMaterials.length > 0 ? processedMaterials : materials}
       />
     </>
