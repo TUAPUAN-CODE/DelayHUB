@@ -47,7 +47,7 @@ export default {
   "Export รายงาน Delay (PDF F3PFPF67)": ["Export Delay report (PDF F3PFPF67)", "Delay အစီရင်ခံစာ ထုတ်ယူ (PDF F3PFPF67)", "នាំចេញរបាយការណ៍ Delay (PDF F3PFPF67)"],
   "Line (กรองแถวตามไลน์)": ["Line (filter rows by line)", "Line (လိုင်းအလိုက် အတန်းစစ်ထုတ်)", "Line (ត្រងជួរតាមខ្សែ)"],
   "ทุกไลน์": ["All lines", "လိုင်းအားလုံး", "ខ្សែទាំងអស់"],
-  "ชื่อผู้ใช้ที่ล็อกอินอยู่": ["Name of the logged-in user", "ဝင်ရောက်ထားသော အသုံးပြုသူအမည်", "ឈ្មោះអ្នកប្រើដែលបានចូល"],
+  "ใส่ชื่อผู้ใช้ที่ล็อกอินอยู่ให้ แก้ไขได้": ["Filled with the logged-in user's name; you can edit it", "ဝင်ရောက်ထားသော အသုံးပြုသူအမည် ဖြည့်ထားသည်၊ ပြင်နိုင်သည်", "បានបំពេញឈ្មោះអ្នកប្រើដែលបានចូល អាចកែបាន"],
   "บันทึก PDF เข้า ประวัติ Report": ["Save the PDF to the Report history", "PDF ကို Report မှတ်တမ်းထဲ သိမ်းမည်", "រក្សាទុក PDF ក្នុងប្រវត្តិ Report"],
   "จะออกรายงาน": ["Will export", "ထုတ်ယူမည်", "នឹងនាំចេញ"],
   "แถว (แถวที่แสดงในตาราง Done": ["rows (the rows shown in the Done table", "အတန်း (Done ဇယားတွင် ပြထားသော အတန်းများ", "ជួរ (ជួរដែលបង្ហាញក្នុងតារាង Done"],
