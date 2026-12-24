@@ -3330,11 +3330,11 @@ router.post("/prep/manage/saveTrolleyV2", async (req, res) => {
         return res.status(400).json({ success: false, error: stuff.error });
       }
 
-      const cold = parseColdTimes(coldTimes);
-      if (cold.error) {
-        return res.status(400).json({ success: false, error: cold.error });
+      const typedCold = parseColdTimes(coldTimes);
+      if (typedCold.error) {
+        return res.status(400).json({ success: false, error: typedCold.error });
       }
-      if (cold.value) {
+      if (typedCold.value) {
         const denied = coldTimesLock(req); // typing the big cold room time needs the Setting password (same permit as "แก้ไขข้อมูล")
         if (denied) return res.status(403).json(denied);
       }
@@ -3712,9 +3712,9 @@ router.post("/prep/manage/saveTrolleyV2", async (req, res) => {
       console.log("[saveTrolleyV2] ✓ Inserted History row:", insertedHistory);
 
       // 1️⃣2️⃣.0 เวลาเข้า/ออกห้องเย็นใหญ่ ครั้งที่ 1 / 2 ที่กรอกในฟอร์ม → คอลัมน์เดียวกับที่สลีปและรายงานอ่านอยู่แล้ว (lib/coldRoomTimes.js)
-      if (cold.value && insertedHistory?.hist_id) {
+      if (typedCold.value && insertedHistory?.hist_id) {
         step("set big cold room times");
-        const c = cold.value;
+        const c = typedCold.value;
         await new sql.Request(transaction)
           .input("hist_id", sql.Int, insertedHistory.hist_id)
           .input("come1", sql.VarChar(19), c.come1).input("out1", sql.VarChar(19), c.out1)
