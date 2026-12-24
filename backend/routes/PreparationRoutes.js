@@ -3,6 +3,7 @@ const { safeRollback } = require("../lib/safeRollback");
 const { ensureRemarkCsColumn, remarkCsOf, cleanRemarkCs, currentRemarkCs, logRemarkCsChange, remarkCsByBatch } = require("../lib/remarkCs");
 const { recordLineage } = require("../lib/mappingLineage");
 const { ensureStuffChunkTable, parseStuffChunk, insertStuffChunk, stuffChunkOf } = require("../lib/stuffChunk");
+const { parseColdTimes, coldTimesLock } = require("../lib/coldRoomTimes");
 const { ensureFlowColumns } = require("../lib/flowDelay");
 const { cleanBatchAfterArray, applyBatchAfter } = require("../lib/batchAfter");
 // ช่วงวันที่จากหน้าเว็บ (YYYY-MM-DD): เลือกช่วงแล้วกรอง, ไม่เลือก = ไม่กรอง (ดูทั้งหมด)
@@ -3269,6 +3270,7 @@ router.post("/prep/manage/saveTrolleyV2", async (req, res) => {
       depositDate,
       summaryWithdrawDate,
       mat2x,   // ⬅️ เพิ่มบรรทัดนี้ — ค่าที่ user เลือกจาก dropdown ใน Modal2
+      coldTimes, // { cold1Start, cold1End, cold2Start, cold2End } — เข้าห้องเย็นใหญ่ ครั้งที่ 1 / 2 ใน Modal2 (ไม่บังคับ, ต้องมีใบอนุญาตรหัส Setting)
       stuffChunk, // { stuffStart, stuffEnd, bakeStart, bakeEnd, pressStart, pressEnd } — ปุ่ม Stuff Chunk ใน Modal2 (ไม่บังคับ)
     } = req.body;
 
@@ -3326,6 +3328,15 @@ router.post("/prep/manage/saveTrolleyV2", async (req, res) => {
       const stuff = parseStuffChunk(stuffChunk);
       if (stuff.error) {
         return res.status(400).json({ success: false, error: stuff.error });
+      }
+
+      const cold = parseColdTimes(coldTimes);
+      if (cold.error) {
+        return res.status(400).json({ success: false, error: cold.error });
+      }
+      if (cold.value) {
+        const denied = coldTimesLock(req); // typing the big cold room time needs the Setting password (same permit as "แก้ไขข้อมูล")
+        if (denied) return res.status(403).json(denied);
       }
 
       step("connect to database");
@@ -3699,6 +3710,24 @@ router.post("/prep/manage/saveTrolleyV2", async (req, res) => {
 
       const insertedHistory = historyInsertResult?.recordset?.[0] || null;
       console.log("[saveTrolleyV2] ✓ Inserted History row:", insertedHistory);
+
+      // 1️⃣2️⃣.0 เวลาเข้า/ออกห้องเย็นใหญ่ ครั้งที่ 1 / 2 ที่กรอกในฟอร์ม → คอลัมน์เดียวกับที่สลีปและรายงานอ่านอยู่แล้ว (lib/coldRoomTimes.js)
+      if (cold.value && insertedHistory?.hist_id) {
+        step("set big cold room times");
+        const c = cold.value;
+        await new sql.Request(transaction)
+          .input("hist_id", sql.Int, insertedHistory.hist_id)
+          .input("come1", sql.VarChar(19), c.come1).input("out1", sql.VarChar(19), c.out1)
+          .input("come2", sql.VarChar(19), c.come2).input("out2", sql.VarChar(19), c.out2)
+          .query(`
+            UPDATE History SET
+              cs_come_cold_date     = CASE WHEN @come1 IS NULL THEN cs_come_cold_date     ELSE CONVERT(DATETIME, @come1, 126) END,
+              cs_out_cold_date      = CASE WHEN @out1  IS NULL THEN cs_out_cold_date      ELSE CONVERT(DATETIME, @out1, 126) END,
+              cs_come_cold_date_two = CASE WHEN @come2 IS NULL THEN cs_come_cold_date_two ELSE CONVERT(DATETIME, @come2, 126) END,
+              cs_out_cold_date_two  = CASE WHEN @out2  IS NULL THEN cs_out_cold_date_two  ELSE CONVERT(DATETIME, @out2, 126) END
+            WHERE hist_id = @hist_id
+          `);
+      }
 
       // 1️⃣2️⃣.1 เวลา Stuff Chunk (เวลายัด / อบ / เริ่มกด) — แสดงในทุกสลีป (lib/stuffChunk.js)
       if (stuff.value) {

@@ -16,6 +16,7 @@ import axios from "axios";
 axios.defaults.withCredentials = true;
 import ModalAlert from "../../../../../Popup/AlertSuccess";
 import ModalPrint from "./ModalPrint"; // Add this import for ModalPrint
+import dayjs from "dayjs";
 import { stuffChunkLines } from "../../../../Layout/RemarkCs";
 
 const API_URL = import.meta.env.VITE_API_URL;
@@ -213,6 +214,7 @@ const Modal3 = ({
         histamine: input2?.histamine ?? null,
         coldRemark: input2?.coldRemark ?? null,
         depositDate: input2?.depositDate ?? null,
+        coldTimes: input2?.coldTimes ?? null, // เข้าห้องเย็นใหญ่ ครั้งที่ 1 / 2 (Modal2, กรอกหลังใส่รหัสผ่าน) — backend เขียนลงเวลาเข้า/ออกห้องเย็นใหญ่
         stuffChunk: input2?.stuffChunk ?? null, // เวลายัด / อบ / เริ่มกด (Modal2 ปุ่ม Stuff Chunk) — "YYYY-MM-DDTHH:mm" เวลาโรงงาน
       };
 
@@ -559,6 +561,15 @@ const Modal3 = ({
                 {l.label}: {l.text}
               </Typography>
             ))}
+            {[["cold1", "เข้าห้องเย็นใหญ่ครั้งที่ 1"], ["cold2", "เข้าห้องเย็นใหญ่ครั้งที่ 2"]].map(([k, label]) => {
+              const c = input2?.coldTimes;
+              if (!c || !c[`${k}Start`]) return null;
+              return (
+                <Typography key={k} color="rgba(0, 0, 0, 0.6)">
+                  {label}: {dayjs(c[`${k}Start`]).format("DD/MM/YYYY HH:mm")} - {dayjs(c[`${k}End`]).format("DD/MM/YYYY HH:mm")}
+                </Typography>
+              );
+            })}
             {/* ✅ เปลี่ยนจาก deliveryLocation เป็น dest */}
             <Typography color="rgba(0, 0, 0, 0.6)">
               สถานที่จัดส่ง: {data?.dest || "รอCheckin"}

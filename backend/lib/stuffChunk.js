@@ -190,4 +190,4 @@ const stuffChunkOf = async (pool, { mappingIds = "", hus = "", keys = "" }) => {
   return out;
 };
 
-module.exports = { ensureStuffChunkTable, parseStuffChunk, insertStuffChunk, stuffChunkOf };
+module.exports = { ensureStuffChunkTable, parseStuffChunk, insertStuffChunk, stuffChunkOf, toStamp };

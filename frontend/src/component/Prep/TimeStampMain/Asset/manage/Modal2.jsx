@@ -30,6 +30,7 @@ import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import dayjs from "dayjs";
 import { STUFF_CHUNK_PAIRS } from "../../../../Layout/RemarkCs";
+import UnlockDialog, { hasUnlock } from "../../../../Sheet/Asset/UnlockDialog";
 
 axios.defaults.withCredentials = true;
 
@@ -64,6 +65,9 @@ const convertToLocalTime = (dateTimeStr) => {
 
 // Stuff Chunk: เวลายัด / เวลาอบ / เวลาเริ่มกด (Start–End, ไม่บังคับ) — ซ่อนไว้จนกดปุ่ม Stuff Chunk · แสดงในทุกสลีป (Layout/RemarkCs.jsx)
 const STUFF_PAIRS = STUFF_CHUNK_PAIRS;
+// เข้าห้องเย็นใหญ่ ครั้งที่ 1 / 2 (Start = เข้า, End = ออก, ไม่บังคับ) — ช่องล็อกไว้ ต้องกด "แก้ไขเวลา" แล้วใส่รหัสผ่านเดียวกับเมนู "แก้ไขข้อมูล" · ไปแทนเวลาเข้าห้องเย็นใหญ่ในทุกสลีป (backend/lib/coldRoomTimes.js)
+const COLD_PAIRS = [{ key: "cold1", label: "เข้าห้องเย็นใหญ่ครั้งที่ 1" }, { key: "cold2", label: "เข้าห้องเย็นใหญ่ครั้งที่ 2" }];
+const EMPTY_COLD = { cold1Start: "", cold1End: "", cold2Start: "", cold2End: "" };
 const EMPTY_STUFF = { stuffStart: "", stuffEnd: "", bakeStart: "", bakeEnd: "", pressStart: "", pressEnd: "" };
 
 const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id }) => {
@@ -107,6 +111,9 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
   const [mat2x, setMat2x] = useState(null);                 // ⬅️ เพิ่มบรรทัดนี้ (object { mat_2X, mat_name_2x } หรือ null)
   const [loadingMat2x, setLoadingMat2x] = useState(false);  // ⬅️ เพิ่มบรรทัดนี้
   const [showStuff, setShowStuff] = useState(false);
+  const [cold, setCold] = useState(EMPTY_COLD); // { cold1Start: "YYYY-MM-DDTHH:mm", ... }
+  const [coldUnlocked, setColdUnlocked] = useState(hasUnlock);
+  const [askColdPassword, setAskColdPassword] = useState(false);
   const [stuff, setStuff] = useState(EMPTY_STUFF); // { stuffStart: "YYYY-MM-DDTHH:mm", ... }
   // Remark CS: one note per HU of the plan (SAP_Receive.remark_cs), printed on every slip after the QC check. The current note of the HU is shown first
   // and can be changed / cleared; it is saved when the trolley is saved (Modal3). A plan without a HU has no Remark CS.
@@ -250,7 +257,10 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
       setWeightPerCup(data.input2.weightPerCup ?? "");
       const backStuff = { ...EMPTY_STUFF, ...(data.input2.stuffChunk || {}) };
       setStuff(backStuff);
-      setShowStuff(Object.values(backStuff).some(Boolean));
+      const backCold = { ...EMPTY_COLD, ...(data.input2.coldTimes || {}) };
+      setCold(backCold);
+      setColdUnlocked(hasUnlock());
+      setShowStuff(Object.values(backStuff).some(Boolean) || Object.values(backCold).some(Boolean));
 
       if (data.input2.mixtime) {
         try {
@@ -299,6 +309,8 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
       setSummaryWithdrawDate(null);
       setMat2x(null);
       setStuff(EMPTY_STUFF);
+    setCold(EMPTY_COLD);
+      setCold(EMPTY_COLD);
       setShowStuff(false);
       if (![2, 3].includes(rmTypeId)) {
         setPreparedTime(convertToThaiTime(new Date().toISOString()));
@@ -371,8 +383,22 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
       if ((s && isFutureTime(s)) || (e && isFutureTime(e))) return `ไม่สามารถเลือกเวลาอนาคตเป็น${label}ได้`;
       if (s && e && dayjs(e).isBefore(dayjs(s))) return `${label}: เวลา End ต้องไม่น้อยกว่าเวลา Start`;
     }
+    for (const { key, label } of COLD_PAIRS) {
+      const s = cold[`${key}Start`];
+      const e = cold[`${key}End`];
+      if ((s && !e) || (!s && e)) return `${label}: ต้องกรอกทั้ง Start และ End`;
+      if ((s && isFutureTime(s)) || (e && isFutureTime(e))) return `ไม่สามารถเลือกเวลาอนาคตเป็น${label}ได้`;
+      if (s && e && dayjs(e).isBefore(dayjs(s))) return `${label}: เวลา End ต้องไม่น้อยกว่าเวลา Start`;
+    }
+    if (cold.cold1End && cold.cold2Start && dayjs(cold.cold2Start).isBefore(dayjs(cold.cold1End))) return "เข้าห้องเย็นใหญ่ครั้งที่ 2: เวลา Start ต้องไม่ก่อนเวลา End ของครั้งที่ 1";
     return "";
   };
+
+  const handleColdChange = (field, newValue) => {
+    setCold((prev) => ({ ...prev, [field]: newValue && newValue.isValid() ? newValue.format("YYYY-MM-DDTHH:mm") : "" }));
+  };
+
+  const askColdUnlock = () => { if (hasUnlock()) setColdUnlocked(true); else setAskColdPassword(true); };
 
   const handleStuffChange = (field, newValue) => {
     setStuff((prev) => ({ ...prev, [field]: newValue && newValue.isValid() ? newValue.format("YYYY-MM-DDTHH:mm") : "" }));
@@ -467,6 +493,8 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
         remarkCsChanged: hasHu && remarkCs.trim() !== remarkCsOrig.trim(),
         // Stuff Chunk (ไม่บังคับ): ส่งเฉพาะเมื่อกรอกอย่างน้อย 1 ช่อง — Modal3 ส่งต่อให้ saveTrolleyV2
         stuffChunk: Object.values(stuff).some(Boolean) ? { ...stuff } : null,
+        // เข้าห้องเย็นใหญ่ ครั้งที่ 1 / 2 (ไม่บังคับ, กรอกได้หลังใส่รหัสผ่าน): Modal3 ส่งต่อให้ saveTrolleyV2
+        coldTimes: Object.values(cold).some(Boolean) ? { ...cold } : null,
       },
       batch: data?.batch || "",
       newBatch: data?.newBatch || "",
@@ -713,8 +741,49 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
                   </Box>
                 ))}
               </LocalizationProvider>
+
+              {/* เข้าห้องเย็นใหญ่ ครั้งที่ 1 / 2 — ล็อกไว้จนกด "แก้ไขเวลา" + ใส่รหัสผ่าน (เหมือนเมนูแก้ไขข้อมูล) */}
+              <Box sx={{ borderTop: "1px dashed #cfd6e4", paddingTop: "10px", marginBottom: "12px" }}>
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "6px" }}>
+                  <Typography sx={{ fontSize: "13px", color: "#666" }}>เวลาเข้าห้องเย็นใหญ่ (ไม่บังคับ)</Typography>
+                  <Button size="small" variant={coldUnlocked ? "text" : "outlined"} disabled={coldUnlocked} onClick={askColdUnlock} sx={{ textTransform: "none" }}>
+                    {coldUnlocked ? "ปลดล็อกแล้ว" : "แก้ไขเวลา"}
+                  </Button>
+                </Box>
+                <LocalizationProvider dateAdapter={AdapterDayjs}>
+                  {COLD_PAIRS.map(({ key, label }) => (
+                    <Box key={key} sx={{ marginBottom: "12px" }}>
+                      <Typography sx={{ fontSize: "14px", fontWeight: 500, color: "#333", marginBottom: "6px" }}>{label}</Typography>
+                      <Box sx={{ display: "flex", gap: 1 }}>
+                        {["Start", "End"].map((part) => {
+                          const field = `${key}${part}`;
+                          return (
+                            <DateTimePicker
+                              key={field}
+                              label={part}
+                              value={cold[field] ? dayjs(cold[field]) : null}
+                              onChange={(v) => handleColdChange(field, v)}
+                              disabled={!coldUnlocked}
+                              maxDateTime={dayjs()}
+                              ampm={false}
+                              timeSteps={{ minutes: 1 }}
+                              slotProps={{ textField: { fullWidth: true, size: "small" }, actionBar: { actions: ["clear", "accept"] } }}
+                            />
+                          );
+                        })}
+                      </Box>
+                    </Box>
+                  ))}
+                </LocalizationProvider>
+              </Box>
             </Box>
           )}
+          <UnlockDialog
+            open={askColdPassword}
+            title="ใส่รหัสผ่านเพื่อแก้ไขเวลาเข้าห้องเย็นใหญ่"
+            onClose={() => setAskColdPassword(false)}
+            onUnlocked={() => { setAskColdPassword(false); setColdUnlocked(true); }}
+          />
 
           <TextField
             label="น้ำหนักวัตถุดิบ/รถเข็น (กก.)" variant="outlined" fullWidth value={weightPerCart}

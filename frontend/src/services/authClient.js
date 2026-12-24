@@ -65,7 +65,7 @@ const addHeaders = (headersLike, url, method) => {
   // unlocking, and that 403 threw the permit away — the next edit was refused although the page said "ปลดล็อกแล้ว")
   if (unlock && ((m === "PUT" && path.endsWith("/api/sheet/prefs")) || (m === "PATCH" && path.endsWith("/api/sheet/edit")) || (m === "GET" && path.endsWith("/api/sheet/edit-log"))
     || (m === "PUT" && /\/api\/traceback\/holds\/\d+\/release$/.test(path)) || (m === "PUT" && /\/api\/other\/edit\//.test(path)) || (m === "POST" && path.endsWith("/api/pack/pkg/details"))
-    || (m === "PUT" && path.endsWith("/api/coldstorage/outcoldstorage"))) && !headersLike.has("X-Setting-Unlock")) {
+    || (m === "PUT" && path.endsWith("/api/coldstorage/outcoldstorage")) || (m === "POST" && path.endsWith("/api/prep/manage/saveTrolleyV2"))) && !headersLike.has("X-Setting-Unlock")) {
     headersLike.set("X-Setting-Unlock", unlock);
   }
 };

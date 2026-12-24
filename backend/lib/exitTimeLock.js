@@ -5,9 +5,8 @@ const { verifyToken } = require("./auth");
 
 const NOW_TOLERANCE_MS = 15 * 60000;
 
-/** null = allowed, else the body of the 403. stamp = { text, ms } of parseStamp */
-const exitTimeLock = (req, stamp) => {
-  if (!stamp.text || Math.abs(Date.now() - stamp.ms) <= NOW_TOLERANCE_MS) return null;
+/** the 403 body when the request has no usable Setting permit (null = it has one). error = what the user is told */
+const unlockDenied = (req, error) => {
   let reason = "admin_or_password";
   const token = req.headers["x-setting-unlock"];
   if (typeof token === "string") {
@@ -18,8 +17,13 @@ const exitTimeLock = (req, stamp) => {
     else if (req.user && Number(v.payload.user_id) !== Number(req.user.user_id)) reason = "unlock_other_user";
     else return null;
   }
-  const error = "ต้องใส่รหัสผ่านก่อนจึงจะเปลี่ยนเวลาออกห้องเย็นได้";
   return { success: false, code: "SETTING_UNLOCK_REQUIRED", reason, error, message: error };
 };
 
-module.exports = { exitTimeLock, NOW_TOLERANCE_MS };
+/** null = allowed, else the body of the 403. stamp = { text, ms } of parseStamp */
+const exitTimeLock = (req, stamp) => {
+  if (!stamp.text || Math.abs(Date.now() - stamp.ms) <= NOW_TOLERANCE_MS) return null;
+  return unlockDenied(req, "ต้องใส่รหัสผ่านก่อนจึงจะเปลี่ยนเวลาออกห้องเย็นได้");
+};
+
+module.exports = { exitTimeLock, unlockDenied, NOW_TOLERANCE_MS };
