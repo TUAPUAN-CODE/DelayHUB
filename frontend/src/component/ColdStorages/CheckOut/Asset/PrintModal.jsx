@@ -7,7 +7,8 @@ import { Box, Button, Typography, Dialog, Divider, CircularProgress } from '@mui
 import axios from "axios";
 import { QRCodeCanvas } from "qrcode.react";
 import ColdStaySlip, { roundDcs } from "../../../Layout/ColdStaySlip";
-import { RemarkCsLine, loadRemarkCs, StuffChunkLines } from "../../../Layout/RemarkCs";
+import { RemarkCsLine, loadRemarkCs, StuffChunkLines, useTypedColdTimes } from "../../../Layout/RemarkCs";
+import { withTypedRounds } from "../../../Layout/coldTimes";
 axios.defaults.withCredentials = true;
 
 const API_URL = import.meta.env.VITE_API_URL;
@@ -113,7 +114,10 @@ const PrintModal = ({ open, onClose, data }) => {
                     setColdHistory(historiesWithIndex);
                 } else if (data.mapping_id) {
                     // Single material case
-                    const response = await axios.get(`${API_URL}/api/coldstorage/history/${data.mapping_id}`);
+                    const [response] = await Promise.all([
+                        axios.get(`${API_URL}/api/coldstorage/history/${data.mapping_id}`),
+                        loadRemarkCs([{ mappingId: data.mapping_id, mat: data.material_code || data.mat, batch: data.batch }]),
+                    ]);
                     setColdHistory([{
                         materialIndex: 0,
                         history: response.data.history || [],
@@ -659,6 +663,8 @@ const MaterialItem = ({
     Location,
     calculateDBSFromDate
 }) => {
+    // รอบห้องเย็นใหญ่บนสลีป: เวลาที่พิมพ์ตอนใส่รถเข็น (ถ้ามี) ต่อด้วยรอบที่ระบบบันทึกจริง (Layout/coldTimes.js)
+    const bigRoom = withTypedRounds(history2, useTypedColdTimes(item.mapping_id));
     const generateQRValue = () => {
         return [
             item.material_code || "-",
@@ -1081,7 +1087,7 @@ const MaterialItem = ({
                 )}
 
                 {/* ห้องเย็นใหญ่ (History.cs_come_cold_date* / cs_out_cold_date*, สูงสุด 10 รอบ) — แสดงเฉพาะเมื่อมีข้อมูล, แบบเดียวกับสลีป ColdStorage/RoomTableSupervisor/Asset/checkout/PrintModal.jsx */}
-                {history2 && history2.length > 0 && (
+                {bigRoom.length > 0 && (
                     <Box sx={{
                         mt: 1,
                         mb: 1,
@@ -1106,7 +1112,7 @@ const MaterialItem = ({
                         }}>
                             ห้องเย็นใหญ่
                         </Typography>
-                        {history2.map((entry, idx) => (
+                        {bigRoom.map((entry, idx) => (
                             <Box key={`h2-${idx}`} sx={{
                                 mb: 0.5,
                                 pt: idx > 0 ? 0.5 : 0,
@@ -1114,12 +1120,12 @@ const MaterialItem = ({
                                 '@media print': { marginBottom: '2px', paddingTop: idx > 0 ? '2px' : 0 },
                             }}>
                                 <InlineInfoItem
-                                    label={`เข้าห้องเย็นใหญ่${history2.length > 1 ? ` (รอบ ${entry.round})` : ''}`}
+                                    label={`เข้าห้องเย็นใหญ่${bigRoom.length > 1 ? ` (รอบ ${entry.round})` : ''}`}
                                     value={entry.come_date ? formatThaiDateTime(entry.come_date) + " น." : "-"}
                                     fontSizes={fontSizes}
                                 />
                                 <InlineInfoItem
-                                    label={`ออกห้องเย็นใหญ่${history2.length > 1 ? ` (รอบ ${entry.round})` : ''}`}
+                                    label={`ออกห้องเย็นใหญ่${bigRoom.length > 1 ? ` (รอบ ${entry.round})` : ''}`}
                                     value={entry.out_date ? formatThaiDateTime(entry.out_date) + " น." : "-"}
                                     fontSizes={fontSizes}
                                 />
@@ -1129,7 +1135,7 @@ const MaterialItem = ({
                                     return (
                                         <>
                                             <InlineInfoItem
-                                                label={`DCS ห้องเย็นใหญ่${history2.length > 1 ? ` รอบ ${entry.round}` : ''}`}
+                                                label={`DCS ห้องเย็นใหญ่${bigRoom.length > 1 ? ` รอบ ${entry.round}` : ''}`}
                                                 value={dcs.text || calculateDCS(entry.come_date, entry.out_date) || "-"}
                                                 fontSizes={fontSizes}
                                             />

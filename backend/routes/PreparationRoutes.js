@@ -3345,7 +3345,7 @@ router.post("/prep/manage/saveTrolleyV2", async (req, res) => {
         return res.status(503).json({ success: false, error: "Database unavailable" });
       }
       await ensureFlowColumns(pool); // (before the transaction: adding a column waits for locks)
-      if (stuff.value) await ensureStuffChunkTable(pool); // (before the transaction: creating the table waits for locks)
+      if (stuff.value || typedCold.value) await ensureStuffChunkTable(pool); // (before the transaction: creating the table waits for locks)
       transaction = new sql.Transaction(pool);
 
       // 1️⃣ ตรวจสอบ trolley
@@ -3711,29 +3711,12 @@ router.post("/prep/manage/saveTrolleyV2", async (req, res) => {
       const insertedHistory = historyInsertResult?.recordset?.[0] || null;
       console.log("[saveTrolleyV2] ✓ Inserted History row:", insertedHistory);
 
-      // 1️⃣2️⃣.0 เวลาเข้า/ออกห้องเย็นใหญ่ ครั้งที่ 1 / 2 ที่กรอกในฟอร์ม → คอลัมน์เดียวกับที่สลีปและรายงานอ่านอยู่แล้ว (lib/coldRoomTimes.js)
-      if (typedCold.value && insertedHistory?.hist_id) {
-        step("set big cold room times");
-        const c = typedCold.value;
-        await new sql.Request(transaction)
-          .input("hist_id", sql.Int, insertedHistory.hist_id)
-          .input("come1", sql.VarChar(19), c.come1).input("out1", sql.VarChar(19), c.out1)
-          .input("come2", sql.VarChar(19), c.come2).input("out2", sql.VarChar(19), c.out2)
-          .query(`
-            UPDATE History SET
-              cs_come_cold_date     = CASE WHEN @come1 IS NULL THEN cs_come_cold_date     ELSE CONVERT(DATETIME, @come1, 126) END,
-              cs_out_cold_date      = CASE WHEN @out1  IS NULL THEN cs_out_cold_date      ELSE CONVERT(DATETIME, @out1, 126) END,
-              cs_come_cold_date_two = CASE WHEN @come2 IS NULL THEN cs_come_cold_date_two ELSE CONVERT(DATETIME, @come2, 126) END,
-              cs_out_cold_date_two  = CASE WHEN @out2  IS NULL THEN cs_out_cold_date_two  ELSE CONVERT(DATETIME, @out2, 126) END
-            WHERE hist_id = @hist_id
-          `);
-      }
-
       // 1️⃣2️⃣.1 เวลา Stuff Chunk (เวลายัด / อบ / เริ่มกด) — แสดงในทุกสลีป (lib/stuffChunk.js)
-      if (stuff.value) {
+      // + เวลาเข้าห้องเย็นใหญ่ ครั้งที่ 1 / 2 ที่พิมพ์ — แสดงบนสลีปเท่านั้น ห้ามเขียนลง History.cs_* เพราะใช้คำนวณ Delay (lib/coldRoomTimes.js)
+      if (stuff.value || typedCold.value) {
         step("insert StuffChunkTime");
         await insertStuffChunk(transaction, {
-          mappingId: mapping_id, hu: h.hu, mat, batches: batchAfterArray, value: stuff.value,
+          mappingId: mapping_id, hu: h.hu, mat, batches: batchAfterArray, value: { ...stuff.value, ...typedCold.value },
           by: req.user?.username || recorder || null,
         });
       }
@@ -9465,12 +9448,12 @@ router.post("/prep/timestamp-ck/start", async (req, res) => {
       if (!pool) return res.status(503).json({ success: false, error: "Database unavailable" });
       const q = { mappingIds: req.query.mapping_ids, hus: req.query.hus, keys: req.query.keys };
       const data = await remarkCsOf(pool, q);
-      // เวลา Stuff Chunk ของรถเข็นพิมพ์ในบรรทัดเดียวกับ Remark CS ของสลีป — อ่านไม่ได้ก็ยังคืน Remark CS
+      // เวลา Stuff Chunk ของรถเข็นพิมพ์ในบรรทัดเดียวกับ Remark CS ของสลีป (+ stuff.cold = เวลาเข้าห้องเย็นใหญ่ที่พิมพ์) — อ่านไม่ได้ก็ยังคืน Remark CS
       try {
         data.stuff = await stuffChunkOf(pool, q);
       } catch (err) {
         console.error("❌ [Route GET /prep/remark-cs] Stuff Chunk error:", err.message);
-        data.stuff = { mapping: {}, hu: {}, matBatch: {} };
+        data.stuff = { mapping: {}, hu: {}, matBatch: {}, cold: {} };
       }
       res.json({ success: true, data });
     } catch (err) {

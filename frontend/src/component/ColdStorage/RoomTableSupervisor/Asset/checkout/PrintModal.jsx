@@ -6,7 +6,8 @@ import { printSlip } from "../../../../../services/slipPrint";
 import { Box, Button, Typography, Dialog, Divider, CircularProgress, Paper } from '@mui/material';
 import axios from "axios";
 import { QRCodeCanvas } from "qrcode.react";
-import { RemarkCsLine, loadRemarkCs, StuffChunkLines } from "../../../../Layout/RemarkCs";
+import { RemarkCsLine, loadRemarkCs, StuffChunkLines, useTypedColdTimes } from "../../../../Layout/RemarkCs";
+import { withTypedRounds } from "../../../../Layout/coldTimes";
 import ColdStaySlip, { roundDcs } from "../../../../Layout/ColdStaySlip";
 import { useSlipFlags } from "./slipFlags";
 import SlipEditPanel from "./SlipEditPanel";
@@ -764,6 +765,8 @@ const MaterialItem = ({
     hideExit,
     notFifo
 }) => {
+    // รอบห้องเย็นใหญ่บนสลีป: เวลาที่พิมพ์ตอนใส่รถเข็น (ถ้ามี) ต่อด้วยรอบที่ระบบบันทึกจริง (Layout/coldTimes.js)
+    const bigRoom = withTypedRounds(history2, useTypedColdTimes(item.mapping_id));
     const generateQRValue = () => {
         return [
             item.material_code || "-",
@@ -1204,7 +1207,7 @@ const MaterialItem = ({
                 )}
 
                 {/* Cold Storage History - ชุดที่ 2 (เข้าออกห้องเย็นใหญ่) — แสดงเฉพาะเมื่อมีข้อมูล */}
-                {history2 && history2.length > 0 && (
+                {bigRoom.length > 0 && (
                     <Box sx={{
                         mt: 1,
                         mb: 1,
@@ -1229,7 +1232,7 @@ const MaterialItem = ({
                         }}>
                             ห้องเย็นใหญ่
                         </Typography>
-                        {history2.map((entry, idx) => (
+                        {bigRoom.map((entry, idx) => (
                             <Box key={`h2-${idx}`} sx={{
                                 mb: 0.5,
                                 pt: idx > 0 ? 0.5 : 0,
@@ -1237,13 +1240,13 @@ const MaterialItem = ({
                                 '@media print': { marginBottom: '2px', paddingTop: idx > 0 ? '2px' : 0 },
                             }}>
                                 <InlineInfoItem
-                                    label={`เข้าห้องเย็นใหญ่${history2.length > 1 ? ` (รอบ ${entry.round})` : ''}`}
+                                    label={`เข้าห้องเย็นใหญ่${bigRoom.length > 1 ? ` (รอบ ${entry.round})` : ''}`}
                                     value={entry.come_date ? formatThaiDateTime(entry.come_date) + " น." : "-"}
                                     fontSizes={fontSizes}
                                 />
-                                {!hideExit && (
+                                {(!hideExit || entry.typed) && (
                                     <InlineInfoItem
-                                        label={`ออกห้องเย็นใหญ่${history2.length > 1 ? ` (รอบ ${entry.round})` : ''}`}
+                                        label={`ออกห้องเย็นใหญ่${bigRoom.length > 1 ? ` (รอบ ${entry.round})` : ''}`}
                                         value={entry.out_date ? formatThaiDateTime(entry.out_date) + " น." : "-"}
                                         fontSizes={fontSizes}
                                     />
@@ -1254,7 +1257,7 @@ const MaterialItem = ({
                                     return (
                                         <>
                                             <InlineInfoItem
-                                                label={`DCS ห้องเย็นใหญ่${history2.length > 1 ? ` รอบ ${entry.round}` : ''}`}
+                                                label={`DCS ห้องเย็นใหญ่${bigRoom.length > 1 ? ` รอบ ${entry.round}` : ''}`}
                                                 value={dcs.text || calculateDCS(entry.come_date, entry.out_date) || "-"}
                                                 fontSizes={fontSizes}
                                             />
