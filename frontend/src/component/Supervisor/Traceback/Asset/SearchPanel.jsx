@@ -3,16 +3,18 @@ import axios from 'axios';
 import SearchableSelect from './SearchableSelect';
 import { Btn, Spinner } from './TraceAtoms';
 import { T, inputCss } from './tracebackUI';
-import { PACK_STATUS_OPTIONS, BACK_SORT_OPTIONS, splitCodes } from './traceForm';
+import { PACK_STATUS_OPTIONS, BACK_SORT_OPTIONS, MAX_CODES, splitCodes, droppedCodes, removeCode } from './traceForm';
 
 const API_URL = import.meta.env.VITE_API_URL;
 const lbl = { fontSize: 11.5, fontWeight: 600, color: T.blueDeep, display: 'block', marginBottom: 4 };
+const SHOW_DROPPED = 10;   // codes past the limit that are named (the rest: "+n")
 const cell = (min = 130) => ({ flex: `1 1 ${min}px`, minWidth: min, maxWidth: 260 });
 
 /**
  * The only search form of the page. Both directions share its fields; the buttons "สอบย้อนกลับ / สอบไปข้างหน้า" are part of it:
  *   backward: Batch + filters -> the list of productions · forward: Batch / Lot (+ kind, one / many) -> where it went, the filters narrow the result
  * Kept to few rows on purpose, so the data below starts as high as possible.
+ * loading = these very conditions are being searched now: "ค้นหา" waits (changed conditions can be searched at once, "ล้างเงื่อนไข" always works)
  */
 const SearchPanel = ({ form, setForm, onSearch, onReset, loading, recent = [], onPickRecent }) => {
   const [opts, setOpts] = useState({ code: [], doc_no: [], mat: [], mat_name: [], rmm_line_name: [], supplier: [], batch: [] });
@@ -50,7 +52,7 @@ const SearchPanel = ({ form, setForm, onSearch, onReset, loading, recent = [], o
     set('trace', `${v.slice(0, at)}${at > 0 && !/\s$/.test(v.slice(0, at)) ? ' ' : ''}${add} ${v.slice(end)}`.replace(/\s{2,}/g, ' '));
   };
   const codes = splitCodes(form.trace);
-  const removeCode = c => set('trace', codes.filter(x => x !== c).join(' '));
+  const dropped = droppedCodes(form.trace);
 
   return (
     <div className="tb-noprint" style={{ background: T.white, border: `1px solid ${T.line}`, borderRadius: 14, padding: '14px 18px', marginTop: 12 }}>
@@ -68,16 +70,22 @@ const SearchPanel = ({ form, setForm, onSearch, onReset, loading, recent = [], o
               {codes.map(c => (
                 <span key={c} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, border: `1px solid ${T.blueLine}`, background: T.blueSoft, color: T.blueDeep, borderRadius: 14, padding: '1px 4px 1px 9px', fontSize: 11.5, fontFamily: 'ui-monospace,monospace', fontWeight: 600 }}>
                   {c}
-                  <button type="button" onClick={() => removeCode(c)} aria-label={`เอา ${c} ออก`} title="เอาออก"
+                  <button type="button" onClick={() => set('trace', removeCode(form.trace, c))} aria-label={`เอา ${c} ออก`} title="เอาออก"
                     style={{ border: 'none', background: 'none', color: T.blueDeep, cursor: 'pointer', padding: '0 3px', fontSize: 13, lineHeight: 1 }}>×</button>
                 </span>
               ))}
             </div>
           )}
+          {dropped.length > 0 && (
+            <div role="alert" style={{ marginTop: 6, fontSize: 12.5, fontWeight: 600, color: T.bad }}>
+              <span>{`ค้นหาได้ครั้งละ ${MAX_CODES} รหัส อีก ${dropped.length} รหัสจะไม่ถูกค้นหา:`}</span>
+              <span style={{ fontFamily: 'ui-monospace,monospace', marginLeft: 6 }}>{dropped.slice(0, SHOW_DROPPED).join(', ')}{dropped.length > SHOW_DROPPED ? ` … +${dropped.length - SHOW_DROPPED}` : ''}</span>
+            </div>
+          )}
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <Btn onClick={onSearch} disabled={loading}>{loading ? <Spinner size={14} /> : null}ค้นหา</Btn>
-          <Btn variant="ghost" onClick={onReset} disabled={loading}>ล้างเงื่อนไข</Btn>
+          <Btn variant="ghost" onClick={onReset}>ล้างเงื่อนไข</Btn>
         </div>
       </div>
 

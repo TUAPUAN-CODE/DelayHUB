@@ -4,6 +4,7 @@
 //   Delay      : "เอกสาร" = วันที่บรรจุเสร็จ + กะ (DS / NS) + ไลน์ — วัตถุดิบที่ค้นเจออยู่เอกสารไหน ก็แสดงทั้งเอกสารของกะนั้น (ทุกแถว Done ของไลน์นั้น ฟอร์ม F3PFPF67)
 //   บรรจุภัณฑ์   : เอกสารใช้บรรจุภัณฑ์เต็มฉบับ (ฟอร์ม F3QCSM21) ที่มีรายการใดรายการหนึ่งช่วงเวลาใช้ครอบเวลาบรรจุเสร็จของแถวในเอกสาร Delay และเป็นไลน์เดียวกัน
 import { factoryDay, fmtDay, fmtDT } from './tracebackCore';
+import { sortGroups, woText } from './batchReportCore';
 import { lineOf } from '../../../Pack/ReportRawmatNotEditTIME/Asset/delayReportExcel';
 
 const p2 = (n) => String(n).padStart(2, '0');
@@ -22,8 +23,8 @@ export const toReportRow = (r) => ({
 
 export const docTitle = (d) => `${fmtDay(d.work_day)} · กะ ${d.shift} · ${d.line}`;
 
-/** rows of the endpoint -> the rows of the main table (TB-1, TB-2 …) + the Delay documents (D-1 …) + the packaging documents */
-export const buildReport = (data, codes = []) => {
+/** rows of the endpoint -> the rows of the main table (TB-1, TB-2 …, numbered in the chosen order) + the Delay documents (D-1 …) + the packaging documents */
+export const buildReport = (data, codes = [], sort = 'search') => {
   const rows = data?.rows || [];
   const docs = (data?.docs || []).map((d, i) => ({ ...d, no: `D-${i + 1}`, title: docTitle(d) }));
   const docByKey = new Map(docs.map((d) => [d.key, d]));
@@ -57,11 +58,8 @@ export const buildReport = (data, codes = []) => {
     if (r.pack_date && (!g.last || r.pack_date > g.last)) g.last = r.pack_date;
   });
 
-  // order: the searched Batch order first, then the newest production day, then line / document
-  const rank = (b) => { const i = codes.indexOf(b.batch); const j = codes.indexOf(b.batch_2x); return Math.min(i < 0 ? 999 : i, j < 0 ? 999 : j); };
   // a row whose Weight Total is 0 is not shown (the confirm of the packing splits the lot: the source keeps 0 kg and no pack time) — also left out of the exports
-  const list = [...groups.values()].filter((g) => [...g.ids.values()].some((w) => w > 0)).sort((a, b) => rank(a) - rank(b) || a.batch.localeCompare(b.batch)
-    || (b.day || '').localeCompare(a.day || '') || a.line.localeCompare(b.line) || a.doc_no.localeCompare(b.doc_no) || a.mat.localeCompare(b.mat));
+  const list = sortGroups([...groups.values()].filter((g) => [...g.ids.values()].some((w) => w > 0)), codes, sort);
 
   const tbRows = list.map((g, i) => {
     const ids = [...g.ids.keys()];
@@ -85,6 +83,7 @@ export const buildReport = (data, codes = []) => {
       delay_over: ids.filter((id) => overOf.get(id)).length,
       report_ids: [...reports].sort((a, b) => a - b),
       wos: [...wos.entries()].map(([wo_no, ranges]) => ({ wo_no, ranges: [...ranges] })).sort((a, b) => a.wo_no.localeCompare(b.wo_no)),
+      wo_error: !!data?.errors?.wo,
     };
   });
 
@@ -113,7 +112,6 @@ export const delayRowView = (row) => {
 
 export const delayText = (r) => (r.docs.length ? `${r.docs.length} เอกสาร` : '—');
 export const pkgText = (r) => (r.report_ids.length ? `${r.report_ids.length} เอกสาร` : '—');
-export const woText = (r) => (r.wos?.length ? r.wos.map((w) => w.wo_no).join(', ') : '—');
 
 // key, label, value(row) = the text that is shown and exported, align, num = number in Excel, link = opens the Delay / packaging documents of the row
 export const MAIN_COLUMNS = [

@@ -687,17 +687,82 @@ router.get('/batch-link', async (req, res) => {
 
 // ═════════════════════════════════════════════════
 // รายงาน Batch (แท็บ "รายงาน Batch" หน้า Traceback): ทุกรายการ (mapping) ที่ใช้ Batch ตามเงื่อนไข + รายงาน Delay + เอกสารใช้บรรจุภัณฑ์ที่เกี่ยวข้อง
-//   GET /batch-report?batch=&mat=&mat_name=&code=&doc_no=&line=&pack_status=&from=&to=   (เงื่อนไขเดียวกับ /batch-link)
+//   GET /batch-report?batch=&mat=&mat_name=&code=&doc_no=&line=&supplier=&pack_status=&from=&to=   (เงื่อนไขเดียวกับ /batch-link + ผู้ขาย)
 //   rows      : 1 แถวต่อ (mapping × คู่ Batch) + mat_2x + เวลาบรรจุเสร็จ (หน้าเว็บจัดกลุ่ม/แยกแถวตามวันที่และ Mat เอง)
 //   docs      : เอกสาร Delay (F3PFPF67) ของกะที่วัตถุดิบแต่ละตัวอยู่ = วันที่ + กะ (DS 06:00-17:30 / NS ที่เหลือ ตามเวลาบรรจุเสร็จ) + ไลน์ — ทุกแถว Done ของกะนั้นทั้งเอกสาร (แถวดิบของหน้า Done: ใช้สร้างฟอร์มได้เลย)
 //   packaging : เอกสารใช้บรรจุภัณฑ์ (PackagingUsageReport) เต็มฉบับ ที่มีรายการใดรายการหนึ่งช่วงใช้ [start, stop) ครอบเวลาบรรจุเสร็จของแถวใดแถวหนึ่งในเอกสาร Delay และเป็นไลน์เดียวกัน
 //               (เงื่อนไขเดียวกับใบสอบกลับ /detail); links = mapping ที่ค้นเจอ → เอกสาร
+//   missing   : Batch ที่ค้นหาแต่ไม่มีแถวในตาราง + เหตุผล (whyMissing)
 //   อ่านอย่างเดียว (NOLOCK) จำกัด 3000 mapping
 // ═════════════════════════════════════════════════
 const REPORT_MAX_MAPPINGS = 20000;
 const REPORT_MAX_DOCS = 1000;       // เอกสาร Delay (วัน + กะ + ไลน์) ต่อการค้นหาหนึ่งครั้ง
 const REPORT_MAX_PKG_DOCS = 2000;  // เอกสารบรรจุภัณฑ์ต่อการค้นหาหนึ่งครั้ง
 const PKG_WINDOW_MIN = 720; // ช่วงใช้บรรจุภัณฑ์ที่ยาวเกิน 12 ชม. ถือว่าคีย์ผิด (เท่ากับ MAX_PKG_WINDOW_MIN ของ traceback.js)
+const MISSING_MAX_ROWS = 20000;    // แถวที่อ่านเพื่อหาเหตุผลของ Batch ที่ไม่ขึ้นในตาราง
+
+/** ช่วงวันที่ของการค้นหา: ใส่แค่ "จาก" = วันนั้นวันเดียว · ใส่แค่ "ถึง" = ทุกวันจนถึงวันนั้น · ไม่ใส่เลย = ไม่กรองวันที่ */
+const readRange = (fromText, toText) => {
+    const from = DATE_RE.test(S(fromText)) ? S(fromText) : '';
+    const to = DATE_RE.test(S(toText)) ? S(toText) : from;
+    return { from, to, error: from && from > to ? 'วันที่ "จาก" ต้องไม่เกินวันที่ "ถึง"' : '' };
+};
+
+/**
+ * Batch ที่ค้นหาแต่ไม่มีแถวในตาราง (ตารางไม่แสดงแถวที่น้ำหนักเป็น 0) → เหตุผล จะได้ไม่เข้าใจว่าไม่มี Batch นี้
+ * คืน 1 ตัวต่อ Batch: จำนวนรายการ (mapping) ทั้งหมด + ที่ไม่ขึ้นเพราะ unpacked (ยังไม่บรรจุ) / packed (บรรจุแล้ว แต่ดูเฉพาะที่ยังไม่บรรจุ) /
+ *   other_day (บรรจุนอกช่วงวันที่: first - last) / other (ไม่ตรงเงื่อนไขอื่น) / zero (น้ำหนัก 0) · total = 0 คือไม่มี Batch นี้ใน PFCM
+ */
+async function whyMissing(pool, codes, f) {
+    const up = (v) => S(v).toUpperCase();
+    const request = pool.request()
+        .input('mat', sql.NVarChar(50), f.mat)
+        .input('mat_name', sql.NVarChar(200), f.matName)
+        .input('code', sql.NVarChar(50), f.code)
+        .input('doc_no', sql.NVarChar(50), f.docNo)
+        .input('line', sql.NVarChar(50), f.line)
+        .input('limit', sql.Int, MISSING_MAX_ROWS);
+    const inList = codes.map((c, i) => { request.input(`b${i}`, sql.NVarChar(50), c); return `@b${i}`; }).join(',');
+    const found = (await request.query(`
+  SELECT TOP (@limit) bt.batch_before, bt.batch_after, rmm.mapping_id, rmm.weight_RM, CONVERT(VARCHAR(10), h.sc_pack_date, 120) AS pack_day,
+      CASE WHEN (@mat = '' OR rm.mat = @mat) AND (@mat_name = '' OR rm.mat_name = @mat_name) AND (@code = '' OR p.code = @code)
+            AND (@doc_no = '' OR p.doc_no = @doc_no) AND (@line = '' OR rmm.rmm_line_name = @line) THEN 1 ELSE 0 END AS fits
+  FROM Batch bt WITH (NOLOCK)
+  JOIN TrolleyRMMapping rmm WITH (NOLOCK) ON rmm.mapping_id = bt.mapping_id
+  LEFT JOIN ProdRawMat pr WITH (NOLOCK) ON rmm.tro_production_id = pr.prod_rm_id
+  LEFT JOIN RawMat rm WITH (NOLOCK) ON pr.mat = rm.mat
+  LEFT JOIN Production p WITH (NOLOCK) ON pr.prod_id = p.prod_id
+  OUTER APPLY (
+      SELECT TOP 1 hh.sc_pack_date FROM History hh WITH (NOLOCK)
+      WHERE hh.mapping_id = rmm.mapping_id ORDER BY hh.hist_id DESC
+  ) h
+  WHERE bt.batch_before IN (${inList}) OR bt.batch_after IN (${inList})`)).recordset;
+
+    const bySupplier = f.supplied ? new Set(f.supplied.map(up)) : null;
+    const out = new Map(codes.map((c) => [c, { batch: c, total: 0, unpacked: 0, packed: 0, other_day: 0, other: 0, zero: 0, first: null, last: null }]));
+    const counted = new Set();   // Batch|mapping_id — 1 รายการมีคู่ Batch ได้หลายแถว นับครั้งเดียว
+    found.forEach((x) => {
+        const mine = [...new Set([up(x.batch_before), up(x.batch_after)])];
+        const supplierFits = !bySupplier || mine.some((b) => bySupplier.has(b));
+        mine.forEach((b) => {
+            const o = out.get(b);
+            if (!o || counted.has(`${b}|${x.mapping_id}`)) return;
+            counted.add(`${b}|${x.mapping_id}`);
+            o.total += 1;
+            const day = x.pack_day;
+            if (!(Number(x.weight_RM) > 0)) o.zero += 1;
+            else if (!x.fits || !supplierFits) o.other += 1;
+            else if (!day && f.packStatus === 'packed') o.unpacked += 1;
+            else if (day && f.packStatus === 'unpacked') o.packed += 1;
+            else if (day && ((f.from && day < f.from) || (f.to && day > f.to))) {
+                o.other_day += 1;
+                if (!o.first || day < o.first) o.first = day;
+                if (!o.last || day > o.last) o.last = day;
+            }
+        });
+    });
+    return [...out.values()];
+}
 
 router.get('/batch-report', async (req, res) => {
     try {
@@ -707,14 +772,32 @@ router.get('/batch-report', async (req, res) => {
         const code = S(req.query.code);
         const docNo = S(req.query.doc_no);
         const line = S(req.query.line);
-        const from = DATE_RE.test(S(req.query.from)) ? S(req.query.from) : '';
-        const to = DATE_RE.test(S(req.query.to)) ? S(req.query.to) : from;
+        const supplier = S(req.query.supplier).slice(0, 200);
+        const { from, to, error: rangeError } = readRange(req.query.from, req.query.to);
         const packStatus = ['packed', 'unpacked', 'all'].includes(S(req.query.pack_status)) ? S(req.query.pack_status) : 'packed';
-        if (!batches.length && !mat && !matName && !code && !docNo && !line && !from) {
-            return res.status(400).json({ success: false, error: 'กรุณาใส่เงื่อนไขอย่างน้อย 1 อย่าง (Batch / Mat / Code / เอกสาร / ไลน์ / วันที่)' });
+        if (rangeError) return res.status(400).json({ success: false, error: rangeError });
+        if (!batches.length && !mat && !matName && !code && !docNo && !line && !from && !supplier) {
+            return res.status(400).json({ success: false, error: to
+                ? 'ใส่แค่วันที่ "ถึง" อย่างเดียวกว้างเกินไป กรุณาใส่วันที่ "จาก" หรือเงื่อนไขอื่นเพิ่ม'
+                : 'กรุณาใส่เงื่อนไขอย่างน้อย 1 อย่าง (Batch / Mat / Code / เอกสาร / ไลน์ / วันที่ / ผู้ขาย)' });
         }
         const pool = await connectToDatabase();
         if (!pool) return res.status(503).json({ success: false, error: 'เชื่อมต่อฐานข้อมูลไม่ได้' });
+
+        // ผู้ขาย → Batch ที่ผู้ขายรายนี้เคยส่ง (ใบรับของ MES / WISEUP) · ถาม MES ไม่ได้ = แจ้ง error ไม่คืนผลที่ไม่ได้กรอง
+        let supplied = null;
+        let supplierCapped = false;
+        if (supplier) {
+            const { fetchBatchesOfSupplier, SUPPLIER_MAX_BATCHES } = require('./Tracebackwiseup');
+            try {
+                const all = await fetchBatchesOfSupplier(supplier);
+                supplierCapped = all.length >= SUPPLIER_MAX_BATCHES;
+                supplied = all.filter((b) => b.length <= 50 && !b.includes(','));
+            } catch (e) {
+                console.error('❌ [traceback/batch-report] supplier:', e.message);
+                return res.status(503).json({ success: false, error: 'เชื่อมต่อระบบ MES (WISEUP) ไม่ได้ จึงกรองตามผู้ขายไม่ได้ กรุณาลองใหม่ หรือล้างช่องผู้ขายแล้วค้นหา' });
+            }
+        }
 
         const rowsQuery = (withMat2x) => {
             const request = pool.request()
@@ -723,15 +806,22 @@ router.get('/batch-report', async (req, res) => {
                 .input('code', sql.NVarChar(50), code)
                 .input('doc_no', sql.NVarChar(50), docNo)
                 .input('line', sql.NVarChar(50), line)
-                .input('has_range', sql.Bit, from ? 1 : 0)
-                .input('from', sql.DateTime, from ? new Date(from) : new Date(0))
+                .input('has_range', sql.Bit, to ? 1 : 0)
+                .input('from', sql.DateTime, from ? new Date(from) : new Date(0))   // ใส่แค่ "ถึง" = ตั้งแต่ข้อมูลแรก
                 .input('to', sql.DateTime, to ? new Date(to) : new Date(0))
                 .input('limit', sql.Int, REPORT_MAX_MAPPINGS * 2);
             batches.forEach((b, i) => request.input(`b${i}`, sql.NVarChar(50), b));
             const inList = batches.map((_, i) => `@b${i}`).join(',');
             const batchCond = batches.length ? `AND (bt.batch_before IN (${inList}) OR bt.batch_after IN (${inList}))` : '';
             const packCond = packStatus === 'packed' ? 'AND h.sc_pack_date IS NOT NULL' : packStatus === 'unpacked' ? 'AND h.sc_pack_date IS NULL' : '';
-            return request.query(`
+            // Batch ของผู้ขาย (สูงสุด 8,000 ตัว) ลงตารางที่มีคีย์ก่อน — เทียบทีละแถวกับ STRING_SPLIT ตรงๆ ช้ามาก · ไม่เลือกผู้ขาย = คำสั่งเดิมทุกตัวอักษร
+            if (supplied) request.input('supp_batches', sql.NVarChar(sql.MAX), supplied.join(','));
+            const supplierTable = supplied ? `
+  SET NOCOUNT ON;
+  DECLARE @sup TABLE (b NVARCHAR(50) PRIMARY KEY);
+  INSERT @sup (b) SELECT DISTINCT value FROM STRING_SPLIT(@supp_batches, N',') WHERE value <> N'';` : '';
+            const supplierCond = supplied ? 'AND EXISTS (SELECT 1 FROM @sup s WHERE s.b = bt.batch_before OR s.b = bt.batch_after)' : '';
+            return request.query(`${supplierTable}
   SELECT TOP (@limit)
       bt.batch_before, bt.batch_after, rmm.mapping_id, rmm.tro_id, rmm.weight_RM,
       rm.mat, rm.mat_name, rmg.rm_type_id, p.doc_no, p.code AS product_code, rmm.rmm_line_name AS line,
@@ -754,9 +844,10 @@ router.get('/batch-report', async (req, res) => {
     AND (@doc_no = '' OR p.doc_no = @doc_no)
     AND (@line = '' OR rmm.rmm_line_name = @line)
     ${batchCond}
+    ${supplierCond}
     ${packCond}
     AND (@has_range = 0 OR h.sc_pack_date IS NULL OR (h.sc_pack_date >= @from AND h.sc_pack_date < DATEADD(DAY, 1, @to)))
-  ORDER BY h.sc_pack_date DESC, rmm.mapping_id DESC`);
+  ORDER BY h.sc_pack_date DESC, rmm.mapping_id DESC${supplied ? '\n  OPTION (RECOMPILE)' : ''}`);
         };
         let r;
         try {
@@ -769,6 +860,21 @@ router.get('/batch-report', async (req, res) => {
         const rows = r.recordset;
         const matchedIds = [...new Set(rows.map((x) => x.mapping_id))].slice(0, REPORT_MAX_MAPPINGS);
         const out = { rows, docs: [], packaging: { reports: [], links: [] }, capped: rows.length >= REPORT_MAX_MAPPINGS * 2 || matchedIds.length >= REPORT_MAX_MAPPINGS, errors: {} };
+        if (supplier) out.supplier = { batches: supplied.length, capped: supplierCapped };
+
+        // ── Batch ที่ค้นหาแต่ไม่ขึ้นในตาราง → เหตุผล (ยังไม่บรรจุ / น้ำหนัก 0 / นอกช่วงวันที่ / ไม่มีในระบบ) — ถามฐานเพิ่มเฉพาะเมื่อมี Batch ที่ขาด ──
+        const shown = new Set();
+        rows.forEach((x) => { if (Number(x.weight_RM) > 0) { shown.add(S(x.batch_before).toUpperCase()); shown.add(S(x.batch_after).toUpperCase()); } });
+        const lost = batches.filter((b) => !shown.has(b));
+        out.missing = [];
+        if (lost.length) {
+            try {
+                out.missing = await whyMissing(pool, lost, { mat, matName, code, docNo, line, supplied, packStatus, from, to });
+            } catch (e) {
+                console.error('❌ [traceback/batch-report] missing:', e.message);
+                out.errors.missing = e.message;
+            }
+        }
         if (!matchedIds.length) return res.json({ success: true, data: out });
 
         // ── WO ส่วนผสม (WONo ที่กรอกตอนยืนยันบรรจุ — PFCMv2.HistoryIngredientWO) ของแต่ละรายการ → หน้าเว็บเปิดรายละเอียดเคมีด้วย /api/ingredient/fetchWoDetail ──
@@ -935,30 +1041,28 @@ router.get('/pkg-usage', async (req, res) => {
         // Batch No. ได้หลายตัว (คั่นด้วย , หรือเว้นวรรค) — ตัวใดตัวหนึ่งตรงก็ได้ · line / date_from / date_to (วันที่ของเอกสาร) เป็นตัวกรองเพิ่ม ไม่ใส่ก็ได้
         const batches = [...new Set(String(req.query.batch_no ?? '').split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean))].slice(0, 50);
         const lineName = String(req.query.line ?? '').trim().slice(0, 100);
-        const dFrom = DATE_RE.test(String(req.query.date_from ?? '')) ? String(req.query.date_from) : '';
-        const dTo = DATE_RE.test(String(req.query.date_to ?? '')) ? String(req.query.date_to) : dFrom;
+        const { from: dFrom, to: dTo, error: rangeError } = readRange(req.query.date_from, req.query.date_to);
+        if (rangeError) return res.status(400).json({ success: false, error: rangeError });
         if (!material && !batches.length) return res.status(400).json({ success: false, error: 'กรุณาระบุ Material No. หรือ Batch No. อย่างน้อย 1 อย่าง' });
         const pool = await connectToDatabase();
         if (!pool) return res.status(503).json({ success: false, error: 'Database unavailable' });
 
         const like = (v) => `%${v.replace(/[\\%_[]/g, (c) => `\\${c}`)}%`;
         const request = pool.request();
-        const conditions = ["r.status = 'done'"];
+        const conditions = [];
         if (material) { request.input('material_no', sql.NVarChar(210), like(material)); conditions.push("d.material_no LIKE @material_no ESCAPE '\\'"); }
         if (batches.length) {
             batches.forEach((b, i) => request.input(`batch_no${i}`, sql.NVarChar(210), like(b)));
             conditions.push(`(${batches.map((_, i) => `d.batch_no LIKE @batch_no${i} ESCAPE '\\'`).join(' OR ')})`);
         }
         if (lineName) { request.input('line_name', sql.NVarChar(100), lineName); conditions.push('r.line_name = @line_name'); }
-        if (dFrom) {
-            request.input('d_from', sql.Date, dFrom).input('d_to', sql.Date, dTo);
-            conditions.push('r.report_date >= @d_from AND r.report_date <= @d_to');
-        }
+        if (dFrom) { request.input('d_from', sql.Date, dFrom); conditions.push('r.report_date >= @d_from'); }
+        if (dTo) { request.input('d_to', sql.Date, dTo); conditions.push('r.report_date <= @d_to'); }
         const found = (await request.query(`
           SELECT TOP 20000 r.report_id, d.detail_id, d.code, d.material_no, d.batch_no
           FROM PackagingUsageReport r WITH (NOLOCK)
           JOIN PackagingUsageDetail d WITH (NOLOCK) ON d.report_id = r.report_id
-          WHERE ${conditions.join(' AND ')}
+          WHERE r.status = 'done' AND ${conditions.join(' AND ')}
           ORDER BY r.report_date DESC, r.report_id DESC, d.detail_id ASC`)).recordset;
 
         const matches = new Map();
@@ -969,7 +1073,20 @@ router.get('/pkg-usage', async (req, res) => {
         let ids = [...matches.keys()];
         const capped = ids.length > PKG_USAGE_MAX_DOCS || found.length >= 20000;
         ids = ids.slice(0, PKG_USAGE_MAX_DOCS);
-        if (!ids.length) return res.json({ success: true, data: { reports: [], products: [], capped: false, errors: {} } });
+        if (!ids.length) {
+            // ไม่พบในเอกสารที่จบแล้ว: มีอยู่ในเอกสารที่ยัง "กำลังดำเนินการ" กี่ฉบับ (จะได้ไม่เข้าใจว่าไม่มีข้อมูล)
+            let openDocs = 0;
+            try {
+                openDocs = (await request.query(`
+          SELECT COUNT(DISTINCT r.report_id) AS n
+          FROM PackagingUsageReport r WITH (NOLOCK)
+          JOIN PackagingUsageDetail d WITH (NOLOCK) ON d.report_id = r.report_id
+          WHERE r.status <> 'done' AND ${conditions.join(' AND ')}`)).recordset[0]?.n || 0;
+            } catch (e) {
+                console.error('❌ [traceback/pkg-usage] open documents:', e.message);
+            }
+            return res.json({ success: true, data: { reports: [], products: [], capped: false, open_docs: openDocs, errors: {} } });
+        }
 
         const ridText = ids.join(',');
         const ridCond = "IN (SELECT TRY_CAST(value AS INT) FROM STRING_SPLIT(@rids, N','))";
@@ -1088,13 +1205,15 @@ async function woOfMappings(pool, ids) {
 //   WISEUP: Batch เคมี → ผู้ขาย / ใบรับ (fetchIntakeByBatch — ใช้ไม่ได้ก็ยังเห็นข้อมูลส่วนอื่น)
 //   PFCM: WONo → HistoryIngredientWO → รายการวัตถุดิบ (mapping) ที่ใช้ WO นั้น (ช่วงตะกร้าที่บันทึกต้องทับตะกร้าที่ใช้ Batch นี้ — ไม่มีช่วง = ทั้ง WO)
 //   อ่านอย่างเดียว (NOLOCK)
-const ING_MAX_BATCHES = 30;
+const ING_MAX_BATCHES = 50;   // เท่ากับช่องค้นหาของหน้า (MAX_CODES ใน traceForm.js)
 const ING_MAX_WOS = 500;
 const ING_MAX_MAPPINGS = 5000;
 router.get('/ing-usage', async (req, res) => {
     try {
-        const batches = [...new Set(S(req.query.batch).split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z0-9_\-./]{2,40}$/.test(x)))].slice(0, ING_MAX_BATCHES);
-        if (!batches.length) return res.status(400).json({ success: false, error: 'กรุณาใส่ Batch ของเคมี / ส่วนผสม อย่างน้อย 1 Batch' });
+        const asked = [...new Set(S(req.query.batch).split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter(Boolean))].slice(0, ING_MAX_BATCHES);
+        if (!asked.length) return res.status(400).json({ success: false, error: 'กรุณาใส่ Batch ของเคมี / ส่วนผสม อย่างน้อย 1 Batch' });
+        const batches = asked.filter((x) => /^[A-Z0-9_\-./]{2,40}$/.test(x));   // รหัสที่ไม่ใช่รูปแบบ Batch เคมี ไม่ต้องถามฐาน แต่ตอบกลับใน missing
+        if (!batches.length) return res.json({ success: true, data: { batches: asked, missing: asked, chem: [], woHead: [], intake: {}, links: [], rows: [], capped: false, errors: {} } });
         const errors = {};
 
         const poolWC = await connectToDatabaseWC().catch((e) => { console.error('❌ [traceback/ing-usage] WC pool:', e.message); return null; });
@@ -1204,7 +1323,7 @@ router.get('/ing-usage', async (req, res) => {
 
         res.json({
             success: true,
-            data: { batches, missing: batches.filter((b) => !found.includes(b)), chem, woHead, intake, links, rows, capped: capped || links.length > ING_MAX_MAPPINGS, errors },
+            data: { batches: asked, missing: asked.filter((b) => !found.includes(b)), chem, woHead, intake, links, rows, capped: capped || links.length > ING_MAX_MAPPINGS, errors },
         });
     } catch (err) {
         console.error('❌ [traceback/ing-usage]', err);

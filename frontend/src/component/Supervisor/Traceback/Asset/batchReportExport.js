@@ -17,7 +17,7 @@ const BLUE = [21, 82, 240];
 const thaiDate = (ymd) => { const [y, m, d] = String(ymd || '').split('-'); return y ? `${d}/${m}/${Number(y) + 543}` : ''; };
 
 /* ═══ Excel ═══════════════════════════════════════════════════════════ */
-/** model = { rows, docs, reports, settings, cond } (rows / docs / reports = buildReport) */
+/** model = { rows, docs, reports, settings, cond, mes, notes, mesNotes } (rows / docs / reports = buildReport · notes / mesNotes = what the report lacks) */
 export const exportReportExcel = async (model, parts = ALL, name = 'รายงานBatch') => {
   const bytes = await buildReportXlsx(model, parts);
   downloadXlsx(bytes, `${name}_${fileStamp()}.xlsx`);
@@ -35,9 +35,18 @@ const pageHeader = (doc, logo, title, sub) => {
   doc.setTextColor(0, 0, 0);
 };
 const pageNo = (doc) => doc.internal.getCurrentPageInfo().pageNumber;
+/** what the report lacks (batchReportCore.js), under the header of the page → the y where the table can start */
+const drawNotes = (doc, notes, y) => {
+  if (!notes.length) return y;
+  doc.setFont('Sarabun', 'bold'); doc.setFontSize(8.5); doc.setTextColor(180, 83, 9);
+  const lines = notes.flatMap((t) => doc.splitTextToSize(t, doc.internal.pageSize.getWidth() - 14));
+  doc.text(lines, 7, y + 2);
+  doc.setFont('Sarabun', 'normal'); doc.setTextColor(0, 0, 0);
+  return y + 1 + lines.length * 8.5 * doc.getLineHeightFactor() * 0.3528;
+};
 
 export const exportReportPdf = async (model, parts = ALL, name = 'รายงานBatch') => {
-  const { rows, docs, reports, settings, cond } = model;
+  const { rows, docs, reports, settings, cond, notes = [], mesNotes = [] } = model;
   const logo = await loadImageDataUrl(logoUrl);
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   addThaiFonts(doc);
@@ -53,7 +62,7 @@ export const exportReportPdf = async (model, parts = ALL, name = 'รายง�
     autoTable(doc, {
       head: [mainCols.map((c) => c.label)],
       body: rows.map((r) => mainCols.map((c) => String(c.value(r)))),
-      startY: 20,
+      startY: drawNotes(doc, [...notes, ...(parts.mes ? mesNotes : [])], 20),
       styles: { font: 'Sarabun', fontSize: mainCols.length <= 10 ? 8 : mainCols.length <= 16 ? 7 : 6, cellPadding: 1, lineColor: [203, 223, 239], lineWidth: 0.1, textColor: [15, 39, 64], overflow: 'linebreak' },
       headStyles: { font: 'Sarabun', fontStyle: 'bold', fillColor: BLUE, textColor: 255 },
       alternateRowStyles: { fillColor: [245, 249, 253] },
@@ -106,6 +115,11 @@ export const exportReportPdf = async (model, parts = ALL, name = 'รายง�
     });
   }
 
+  if (parts.mes && !parts.main && mesNotes.length) {
+    nextPage();
+    pageHeader(doc, logo, 'เอกสารรับเข้าจากระบบ MES', cond);
+    drawNotes(doc, mesNotes, 20);
+  }
   if (parts.mes && model.mes?.length) {                  // QC documents of the MES: one document (lot) per page, forms A4 portrait / wide tables A3 landscape
     const blankFirst = !used;           // drawModel opens its own page (its own size): the untouched first page is removed afterwards
     model.mes.forEach((x) => drawModel(doc, x.m, 'Sarabun', false));

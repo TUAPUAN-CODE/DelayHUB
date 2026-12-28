@@ -302,17 +302,19 @@ async function fetchSupplierNames() {
     });
 }
 
-/** the batch codes a supplier delivered (from its guide lines), at most 8000 — the supplier filter of the search */
+const SUPPLIER_MAX_BATCHES = 8000;
+/** the batch codes a supplier delivered (from its guide lines), at most SUPPLIER_MAX_BATCHES — the supplier filter of the search.
+ *  The name is the one of SUP_Supplier (the drop-down) or the one written on the guide line: both count, they can differ for the same supplier */
 async function fetchBatchesOfSupplier(name) {
     const n = S(name);
     if (!n) return [];
     return cachedSupplier(`batches:${n.toLowerCase()}`, async () => {
         const pool = await connectToWiseup();
         const r = await pool.request().input('n', sql.NVarChar(200), n).query(`
-SELECT DISTINCT TOP (8000) g.Batch AS batch_code
+SELECT DISTINCT TOP (${SUPPLIER_MAX_BATCHES}) g.Batch AS batch_code
 FROM RMM_GuideLine g WITH (NOLOCK)
 LEFT JOIN SUP_Supplier su WITH (NOLOCK) ON su.SupplierID = NULLIF(g.SupplierID, '')
-WHERE COALESCE(NULLIF(g.SupplierName, ''), su.Name) = @n AND g.Batch IS NOT NULL`);
+WHERE (su.Name = @n OR g.SupplierName = @n) AND g.Batch IS NOT NULL`);
         return r.recordset.map(x => S(x.batch_code)).filter(Boolean);
     });
 }
@@ -338,4 +340,4 @@ ORDER BY g.GuideYear ASC, g.GuideNumber ASC`);
     return out;
 }
 
-module.exports = { connectToWiseup, fetchIntakeByBatch, fetchSupplierNames, fetchBatchesOfSupplier, fetchSupplierByBatch, FEATURE, CATALOG };
+module.exports = { connectToWiseup, fetchIntakeByBatch, fetchSupplierNames, fetchBatchesOfSupplier, SUPPLIER_MAX_BATCHES, fetchSupplierByBatch, FEATURE, CATALOG };

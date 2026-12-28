@@ -54,6 +54,7 @@ PFCM อ่านจากตารางต้นทางโดยตรง (�
 - `frontend/.../Traceback/Asset/mesDocs.js` — รายการ Template + การจัดเอกสาร (หัว / ตารางผลตรวจ / ท้าย)
 - `frontend/.../Traceback/Asset/mesDocExport.js` — Excel (1 Sheet ต่อเอกสาร × ล็อต) และ PDF (ฟอร์ม A4 แนวตั้ง, ตารางกว้าง A3 แนวนอน)
 - `frontend/.../Traceback/Asset/MesDocView.jsx` — แท็บ "เอกสาร QC (MES)"
+- `frontend/.../Traceback/Asset/mesLoad.js` — แท็บ "รายงาน Batch" โหลดเอกสารรับเข้าทีละ 30 Batch ต่อกัน (แบ่งครึ่งเมื่อเกิน 200 ล็อต, ไม่เกิน 300 Batch ต่อรายงาน); ส่วนที่ขาดแจ้งบนหน้าจอและในไฟล์ Excel / PDF (`mesNotes` ใน `batchReportCore.js`)
 
 ข้อจำกัด: ไฟล์ .xlsx ต้นฉบับของ Template อยู่บนไดรฟ์แชร์ 192.168.5.16 ยังไม่ได้นำมาใช้ — รูปแบบในแท็บนี้สร้างจากโครงสร้างข้อมูลและตัวกรองของ Template ถ้าได้ไฟล์ต้นฉบับ สามารถเติมข้อมูลลงไฟล์จริงแบบเดียวกับ F3PFPF67 (`batchReportXlsx.js`) ได้
 

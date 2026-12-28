@@ -10,6 +10,7 @@ import { fmtDT, fmtNum } from './tracebackCore';
 import { DataTable } from './BatchReportParts';
 
 const API_URL = import.meta.env.VITE_API_URL;
+const MAX_BATCHES = 100;   // MES_MAX_BATCHES of GET /api/traceback/mes-intake: a longer list only makes the address too long for the server
 const dash = (v) => (v === 0 || v ? v : '—');
 const dt = (v) => (v ? fmtDT(v) : '—');
 
@@ -74,11 +75,11 @@ const MesIntakeDialog = ({ open, batches, onClose }) => {
     if (!open) return undefined;
     let alive = true;
     setState({ loading: true, error: '', items: [], missing: [], capped: false });
-    axios.get(`${API_URL}/api/traceback/mes-intake`, { params: { batch: batches.join(',') } })
+    axios.get(`${API_URL}/api/traceback/mes-intake`, { params: { batch: batches.slice(0, MAX_BATCHES).join(',') } })
       .then((res) => {
         if (!alive) return;
         if (!res.data?.success) throw new Error(res.data?.error || 'โหลดข้อมูล MES ไม่สำเร็จ');
-        setState({ loading: false, error: '', items: res.data.data.items || [], missing: res.data.data.missing || [], capped: !!res.data.data.capped });
+        setState({ loading: false, error: '', items: res.data.data.items || [], missing: res.data.data.missing || [], capped: batches.length > MAX_BATCHES });
       })
       .catch((e) => {
         console.error('mes-intake error:', e);

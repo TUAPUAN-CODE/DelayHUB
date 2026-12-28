@@ -8,8 +8,8 @@ import IngUsageView from "./Asset/IngUsageView";
 import TracebackDetailView from "./Asset/TracebackDetailView";
 import BatchReportView from "./Asset/BatchReportView";
 import MesDocView from "./Asset/MesDocView";
-import { Segmented } from "./Asset/TraceAtoms";
-import { makeForm, defaultSort, traceCodes } from "./Asset/traceForm";
+import { Segmented, Tag } from "./Asset/TraceAtoms";
+import { makeForm, defaultSort, traceCodes, unusedConditions } from "./Asset/traceForm";
 import { T } from "./Asset/tracebackUI";
 import { scopeFromParams, readRecent } from "./Asset/tracebackCore";
 
@@ -29,6 +29,9 @@ const TABS = [
   // hidden for now (the views stay in the code): { value: "mesdoc", label: "เอกสาร QC (MES)" }, { value: "forward", label: "ปลายทางของ Batch / Lot" }
 ];
 
+/** the conditions of a search (the order of the result is not one of them: it applies without a new search) */
+const searchKey = (f) => JSON.stringify({ ...f, sort: "" });
+
 const TracebackPage = () => {
   const [params, setParams] = useSearchParams();
   const docNo = params.get("doc_no");
@@ -47,7 +50,9 @@ const TracebackPage = () => {
   formRef.current = form;
   const [tab, setTab] = useState("report");
   const [searchVer, setSearchVer] = useState(fromForwardLink ? 1 : 0);   // +1 at every press of ค้นหา
-  const ran = useRef({});                                                // tab group -> the searchVer it was searched for
+  const ran = useRef({});                                                // tab -> the searchVer it was searched for
+  const running = useRef({});                                            // tab -> { key } of the search that is running in it
+  const [runningKeys, setRunningKeys] = useState({});                    // the same for the screen: tab -> the key
   const fwdRef = useRef(null);
   const reportRef = useRef(null);
   const pkgRef = useRef(null);
@@ -58,30 +63,38 @@ const TracebackPage = () => {
 
   // a tab searches when it is shown and has not been searched for the current ค้นหา
   useEffect(() => {
-    if (searchVer === 0) return;
-    const group = tab;
-    if (ran.current[group] === searchVer) return;
-    ran.current[group] = searchVer;
-    if (group === "report") reportRef.current?.search();
-    else if (group === "pkgusage") pkgRef.current?.search();
-    else if (group === "ingusage") ingRef.current?.search();
-    else if (group === "mesdoc") mesRef.current?.search();
-    else if (group === "forward" && traceCodes(formRef.current).length) fwdRef.current?.search();
+    if (searchVer === 0 || ran.current[tab] === searchVer) return;
+    ran.current[tab] = searchVer;
+    if (tab === "forward" && !traceCodes(formRef.current).length) return;
+    const view = { report: reportRef, pkgusage: pkgRef, ingusage: ingRef, mesdoc: mesRef, forward: fwdRef }[tab].current;
+    const job = { key: searchKey(formRef.current) };
+    running.current[tab] = job;
+    setRunningKeys((r) => ({ ...r, [tab]: job.key }));
+    Promise.resolve(view?.search()).finally(() => {
+      if (running.current[tab] !== job) return;      // a newer search of this tab (or "ล้างเงื่อนไข") took its place
+      delete running.current[tab];
+      setRunningKeys((r) => ({ ...r, [tab]: "" }));
+    });
   }, [tab, searchVer]);
 
-  const onSearch = () => { setRecord(null); ran.current = {}; setSearchVer((v) => v + 1); };
+  // the queries are heavy: a second press (or Enter) while the same conditions are still being searched does nothing
+  const onSearch = () => {
+    if (running.current[tab]?.key === searchKey(formRef.current)) return;
+    setRecord(null); ran.current = {}; setSearchVer((v) => v + 1);
+  };
   const onReset = () => {
-    setRecord(null); ran.current = {}; setSearchVer(0); setForm(makeForm("backward"));
+    setRecord(null); ran.current = {}; running.current = {}; setRunningKeys({}); setSearchVer(0); setForm(makeForm("backward"));
     fwdRef.current?.reset(); reportRef.current?.reset(); pkgRef.current?.reset(); ingRef.current?.reset(); mesRef.current?.reset();
   };
 
-  // a recent search: the code(s) go back into the box and the search runs at once
-  const pickRecent = (r) => {
-    const trace = r.code.split(",").join(" ");
-    setForm((f) => ({ ...f, trace }));
-    formRef.current = { ...formRef.current, trace };
+  /** change some conditions and search at once */
+  const searchWith = (part) => {
+    formRef.current = { ...formRef.current, ...part };
+    setForm(formRef.current);
     onSearch();
   };
+  const pickRecent = (r) => searchWith({ trace: r.code.split(",").join(" ") });
+  const searchAllStatus = () => searchWith({ pack_status: "all" });
 
   const openRecord = useCallback((doc_no, code) => setRecord({ doc_no, code }), []);
   const onForwardQuery = useCallback(({ code, type }) => {
@@ -96,20 +109,26 @@ const TracebackPage = () => {
   const fwdForm = useMemo(() => ({ ...form, sort: defaultSort("forward"), pack_status: "all" }), [form]);
   const show = (v) => ({ display: tab === v ? "block" : "none" });
   const hasCodes = traceCodes(form).length > 0;
+  const unused = unusedConditions(form, tab);
 
   return (
     <div style={{ backgroundColor: T.bg }} className="flex-1 overflow-auto relative z-10">
       <main className="max-w-8xl mx-auto py-1 px-1 lg:px-8">
         <style>{`@keyframes tbSpin { to { transform: rotate(360deg) } }`}</style>
 
-        <SearchPanel form={form} setForm={setForm} onSearch={onSearch} onReset={onReset} loading={false} recent={recent} onPickRecent={pickRecent} />
+        <SearchPanel form={form} setForm={setForm} onSearch={onSearch} onReset={onReset} loading={runningKeys[tab] === searchKey(form)} recent={recent} onPickRecent={pickRecent} />
 
         <div style={{ margin: "14px 0 10px" }}><Segmented value={tab} onChange={setTab} options={TABS} /></div>
+        {unused.length > 0 && (
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", margin: "0 2px 10px", fontSize: 12.5, color: T.text2 }}>
+            <span>แท็บนี้ไม่ได้ใช้เงื่อนไข:</span>{unused.map((label) => <Tag key={label} tone="orange">{label}</Tag>)}
+          </div>
+        )}
 
         <div style={{ paddingBottom: 12 }}>
           <div style={show("report")}>
             {searchVer === 0 && <div style={{ padding: 18, fontSize: 13, color: T.text2, border: `1px dashed ${T.blueLine}`, borderRadius: 12, textAlign: "center" }}>ใส่ Batch (หลาย Batch ได้) หรือเงื่อนไขอื่น แล้วกดค้นหา</div>}
-            <BatchReportView ref={reportRef} form={form} />
+            <BatchReportView ref={reportRef} form={form} onAllStatus={searchAllStatus} />
           </div>
 
           <div style={show("pkgusage")}>

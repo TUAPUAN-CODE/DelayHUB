@@ -34,6 +34,7 @@ const addPlainStyles = (stylesXml) => {
   const font = (extra, sz, color = '<color theme="1"/>') => `<font>${extra}<sz val="${sz}"/>${color}<name val="Tahoma"/><family val="2"/></font>`;
   const f0 = append('fonts', [
     font('', 10), font('<b/>', 10), font('<b/>', 10, '<color rgb="FFFFFFFF"/>'), font('<b/>', 16), font('<u/>', 10, '<color rgb="FF0563C1"/>'), font('', 9, '<color rgb="FF555555"/>'),
+    font('<b/>', 10, '<color rgb="FFB45309"/>'),
   ]);
   const fl0 = append('fills', [
     '<fill><patternFill patternType="solid"><fgColor rgb="FF1552F0"/><bgColor indexed="64"/></patternFill></fill>',
@@ -58,10 +59,11 @@ const addPlainStyles = (stylesXml) => {
     xf(5, null, 1, 'horizontal="center" vertical="center"'),               // 9 signature line / label
     xf(0, null, null, 'horizontal="right" vertical="center"'),             // 10 right
     xf(1, null, null, 'vertical="center"'),                                // 11 bold
+    xf(6, null, null, 'vertical="top" wrapText="1"'),                      // 12 note (what the report lacks)
   ];
   const x0 = append('cellXfs', list);
   const ids = {};
-  ['title', 'head', 'cell', 'num', 'link', 'linkAlone', 'info', 'center', 'boldCenter', 'sig', 'right', 'bold'].forEach((k, i) => { ids[k] = x0 + i; });
+  ['title', 'head', 'cell', 'num', 'link', 'linkAlone', 'info', 'center', 'boldCenter', 'sig', 'right', 'bold', 'note'].forEach((k, i) => { ids[k] = x0 + i; });
   return { xml, ids };
 };
 
@@ -114,11 +116,12 @@ const backLinkOnForm = (xml) => setCell(xml, 'Z4', BACK_TEXT).replace('<printOpt
 
 /* ═══ the workbook ═══════════════════════════════════════════════════════ */
 /**
- * model = { rows (TB rows), docs (Delay documents), reports (packaging documents), settings, cond } · parts = { main, delay, pkg }
+ * model = { rows (TB rows), docs (Delay documents), reports (packaging documents), settings, cond, mes, notes, mesNotes } · parts = { main, delay, pkg, mes }
+ *   notes / mesNotes = what the report / its MES documents lack (batchReportCore.js): written above the table, one row each
  * returns the bytes of the .xlsx
  */
 export const buildReportXlsx = async (model, parts = { main: true, delay: true, pkg: true, mes: true }) => {
-  const { rows, docs, reports, settings, cond } = model;
+  const { rows, docs, reports, settings, cond, mesNotes = [] } = model;
   const buf = new Uint8Array(await (await fetch(templateUrl)).arrayBuffer());
   const files = unzipSync(buf);
   const read = (p) => strFromU8(files[p]);
@@ -160,6 +163,21 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
     return file;
   };
 
+  /** rows (title, conditions, link) + a merged row per note + the table header + the body → the options of plainSheet */
+  const tableSheet = (top, notes, header, body) => {
+    const cols = widthOf(header, body);
+    const last = colName(Math.max(header.length - 1, 0));
+    const perLine = Math.max(cols.reduce((a, w) => a + w, 0), 40);
+    const noteRows = notes.map((t) => Object.assign([{ v: t, s: st.note }], { height: Math.min(Math.ceil(t.length / perLine) * 14 + 2, 400) }));
+    const at = top.length + noteRows.length + 1;      // the row of the table header
+    const tall = noteRows.reduce((a, r) => a + r.height, 0) > 120;   // frozen rows higher than the window would hide the table
+    return {
+      rows: [...top, ...noteRows, header.map((h) => ({ v: h, s: st.head })), ...body], cols, freeze: tall ? 0 : at,
+      merges: [`A1:${last}1`, `A2:${last}2`, ...noteRows.map((_, i) => `A${top.length + 1 + i}:${last}${top.length + 1 + i}`)],
+      filter: body.length ? `A${at}:${last}${at + body.length}` : '',
+    };
+  };
+
   // names first (the main table links to them)
   const docPlan = (parts.delay ? docs : []).map((d) => {
     const base = `${d.no.replace('-', '')} ${shortDay(d.work_day)} ${d.shift} ${d.line}`.slice(0, 27);
@@ -169,7 +187,7 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
   });
   const docPlanByKey = new Map(docPlan.map((x) => [x.d.key, x]));
   const pkgPlan = (parts.pkg ? reports : []).map((p) => ({ p, name: makeName(`PKG ${p.report_id} ${p.line_name || ''}`) }));
-  const mesPlan = (parts.mes ? model.mes || [] : []).map((x) => ({ ...x, name: makeName(`MES ${x.doc.code || x.doc.title} ${x.lot?.Batch || x.m.sheetName}`) }));
+  const mesPlan = (parts.mes ? model.mes || [] : []).map((x) => ({ ...x, name: makeName(`MES ${x.doc.code || x.doc.title} ${x.lot?.Batch || ''}`.trim()) }));
   const pkgNameOf = new Map(pkgPlan.map((x) => [x.p.report_id, x.name]));
 
   /* ── รายการเอกสารบรรจุภัณฑ์ (แท็บ "รายงานการใช้บรรจุภัณฑ์"): ตารางเหมือนหน้าประวัติ — กดเลขที่เอกสารเพื่อไปที่ Sheet ของเอกสารนั้น ── */
@@ -222,25 +240,21 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
       return { v: c.num && text !== '' && !Number.isNaN(Number(text)) ? Number(text) : text, s: c.num ? st.num : st.cell };
     }));
     const mesLink = mesPlan.length ? { v: `เอกสารรับเข้า ${mesPlan.length} ฉบับ →`, s: st.linkAlone, link: { sheet: MES_SHEET, ref: 'A1' } } : null;
-    const sheetRows = [[{ v: 'รายงานสอบกลับตาม Batch', s: st.title }], [{ v: cond || '', s: st.bold }], [mesLink], header.map((h) => ({ v: h, s: st.head })), ...body];
-    const last = colName(Math.max(cols.length - 1, 0));
-    addSheet(MAIN_SHEET, plainSheet({
-      rows: sheetRows, cols: widthOf(header, body), freeze: 4, merges: [`A1:${last}1`, `A2:${last}2`],
-      filter: body.length ? `A4:${last}${4 + body.length}` : '',
-    }));
+    const top = [[{ v: 'รายงานสอบกลับตาม Batch', s: st.title }], [{ v: cond || '', s: st.bold }], [mesLink]];
+    addSheet(MAIN_SHEET, plainSheet(tableSheet(top, [...(model.notes || []), ...(parts.mes ? mesNotes : [])], header, body)));
   }
 
   /* ── เอกสารรับเข้า: รายการ + 1 Sheet ต่อเอกสาร × ล็อต (หัวเอกสาร / ตาราง / ท้ายเอกสารตามเอกสารในแท็บ "เอกสารรับเข้า") ── */
   if (mesPlan.length) {
     const back = parts.main ? { v: BACK_TEXT, s: st.linkAlone, link: { sheet: MAIN_SHEET, ref: 'A1' } } : null;
     const header = ['เอกสาร', 'ชื่อเอกสาร', 'ล็อตตรวจรับ', 'Batch', 'Material', 'ไม่ผ่าน (รายการ)'];
+    /** the lot's own value, or how many different ones a document of several lots holds */
+    const ofLots = (x, key, unit) => { const all = [...new Set((x.lot ? [x.lot] : x.lots).map((l) => l[key]).filter(Boolean))]; return all.length > 1 ? `${all.length} ${unit}` : all[0] || ''; };
     const body = mesPlan.map((x) => [
-      { v: x.doc.code || x.doc.title, s: st.link, link: { sheet: x.name, ref: 'A1' } }, x.doc.title, x.lot?.InspectionLot || '', x.lot?.Batch || '', x.lot?.MaterialNumber || '', x.m.stats?.fail || 0,
+      { v: x.doc.code || x.doc.title, s: st.link, link: { sheet: x.name, ref: 'A1' } }, x.doc.title, ofLots(x, 'InspectionLot', 'ล็อต'), ofLots(x, 'Batch', 'Batch'), ofLots(x, 'MaterialNumber', 'Material'), x.m.stats?.fail || 0,
     ].map((c) => (c && typeof c === 'object' ? c : { v: c ?? '', s: typeof c === 'number' ? st.num : st.cell })));
-    addSheet(MES_SHEET, plainSheet({
-      rows: [[{ v: 'เอกสารรับเข้าจากระบบ MES', s: st.title }], [{ v: cond || '', s: st.bold }], [back], header.map((h) => ({ v: h, s: st.head })), ...body],
-      cols: widthOf(header, body), freeze: 4, merges: ['A1:F1', 'A2:F2'], filter: `A4:F${4 + body.length}`,
-    }));
+    const top = [[{ v: 'เอกสารรับเข้าจากระบบ MES', s: st.title }], [{ v: cond || '', s: st.bold }], [back]];
+    addSheet(MES_SHEET, plainSheet(tableSheet(top, mesNotes, header, body)));
     mesPlan.forEach(({ m, name }) => {
       const cols = m.table.columns;
       const n = Math.max(cols.length, 4);
@@ -346,7 +360,7 @@ export const buildReportXlsx = async (model, parts = { main: true, delay: true, 
     });
   }
 
-  if (!sheets.length) addSheet('ไม่มีข้อมูล', plainSheet({ rows: [[{ v: 'ไม่มีข้อมูล', s: st.center }]], cols: [20] }));
+  if (!sheets.length) addSheet('ไม่มีข้อมูล', plainSheet({ rows: [[{ v: 'ไม่มีข้อมูล', s: st.center }], ...(parts.mes ? mesNotes : []).map((t) => [{ v: t, s: st.bold }])], cols: [20] }));
 
   /* ── workbook.xml: ชีตตามลำดับ + พื้นที่พิมพ์ของฟอร์ม Delay ── */
   const sheetList = sheets.map((s, i) => `<sheet name="${esc(s.name)}" sheetId="${100 + i}" r:id="${s.rid}"/>`).join('');

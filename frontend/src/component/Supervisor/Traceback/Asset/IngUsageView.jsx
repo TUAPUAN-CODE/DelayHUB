@@ -82,28 +82,34 @@ function buildView(d) {
   return { cards, woRows, rmRows };
 }
 
+const EMPTY = { data: null, loading: false, error: '' };
+
 const IngUsageView = forwardRef(({ form }, ref) => {
   const formRef = useRef(form);
   formRef.current = form;
-  const [state, setState] = useState({ data: null, loading: false, error: '' });
+  const reqId = useRef(0);                  // the newest search: the answer of an older one is dropped
+  const [state, setState] = useState(EMPTY);
   const [view, setView] = useState('rm');
   const [wo, setWo] = useState(null);       // { wos, title }
 
   const search = useCallback(async () => {
     const codes = traceCodes(formRef.current);
-    if (!codes.length) { setState({ data: null, loading: false, error: 'กรุณาใส่ Batch ของเคมี / ส่วนผสม ในช่อง Batch ด้านบน (หลายตัวได้)' }); return; }
+    const id = ++reqId.current;
+    if (!codes.length) { setState({ ...EMPTY, error: 'กรุณาใส่ Batch ของเคมี / ส่วนผสม ในช่อง Batch ด้านบน (หลายตัวได้)' }); return; }
     setState((s) => ({ ...s, loading: true, error: '' }));
     try {
       const res = await axios.get(`${API_URL}/api/traceback/ing-usage`, { params: { batch: codes.join(',') } });
+      if (id !== reqId.current) return;
       if (!res.data?.success) throw new Error(res.data?.error || 'ค้นหาไม่สำเร็จ');
-      setState({ data: res.data.data, loading: false, error: '' });
+      setState({ ...EMPTY, data: res.data.data });
       setView('rm');
     } catch (e) {
+      if (id !== reqId.current) return;
       console.error('ing-usage error:', e);
-      setState({ data: null, loading: false, error: e.response?.data?.error || e.message || 'ค้นหาไม่สำเร็จ' });
+      setState({ ...EMPTY, error: e.response?.data?.error || e.message || 'ค้นหาไม่สำเร็จ' });
     }
   }, []);
-  useImperativeHandle(ref, () => ({ search, reset: () => { setState({ data: null, loading: false, error: '' }); setWo(null); } }), [search]);
+  useImperativeHandle(ref, () => ({ search, reset: () => { reqId.current += 1; setState(EMPTY); setWo(null); } }), [search]);
 
   const v = useMemo(() => (state.data ? buildView(state.data) : null), [state.data]);
 
@@ -137,6 +143,7 @@ const IngUsageView = forwardRef(({ form }, ref) => {
       {d && !state.loading && (
         <>
           {d.missing?.length > 0 && <div style={{ padding: '4px 2px', color: T.orange, fontSize: 12.5 }}>{`ไม่พบในระบบชั่งส่วนผสม (WC): ${d.missing.join(', ')}`}</div>}
+          {d.errors?.woHead && <div style={{ padding: '4px 2px', color: T.bad, fontSize: 12.5 }}>{`อ่านวันที่ / กะ / Product / ไลน์ ของ WO ไม่สำเร็จ: ${d.errors.woHead}`}</div>}
           {d.errors?.wiseup && <div style={{ padding: '4px 2px', color: T.orange, fontSize: 12.5 }}>{d.errors.wiseup}</div>}
           {d.capped && <div style={{ padding: '4px 2px', color: T.orange, fontSize: 12.5 }}>ผลลัพธ์ถึงเพดาน แสดงเฉพาะส่วนแรก — ใส่ Batch ให้น้อยลง</div>}
           {v.cards.length ? (

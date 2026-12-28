@@ -5,6 +5,7 @@ import { T } from './tracebackUI';
 import { traceCodes } from './traceForm';
 import { fmtDay, fmtDT, factoryDay } from './tracebackCore';
 import { exportReportExcel, exportReportPdf } from './batchReportExport';
+import { WO_UNREAD } from './batchReportCore';
 import { DataTable, PkgDocDialog } from './BatchReportParts';
 import { linkBtn, box } from './batchReportStyle';
 import WoDetailDialog from './WoDetailDialog';
@@ -43,8 +44,9 @@ const PRODUCT_COLUMNS = [
 const hm = (ts) => String(ts || '').slice(11, 16);
 const usedText = (a, b) => (!a ? '—' : String(a).slice(0, 10) === String(b || '').slice(0, 10) ? `${fmtDT(a)} - ${hm(b)}` : `${fmtDT(a)} - ${fmtDT(b)}`);
 
-/** the products of the endpoint -> one row per (product, batch, raw material, production day, line, document, used time) + the ingredient WOs of its mappings */
-const buildProducts = (products, reports, wos) => {
+/** the products of the endpoint -> one row per (product, batch, raw material, production day, line, document, used time) + the ingredient WOs of its mappings
+ *  (woError = the WOs could not be read: a row says so instead of looking like nothing was entered) */
+const buildProducts = (products, reports, wos, woError) => {
   const woOf = new Map();
   (wos || []).forEach((w) => { if (!woOf.has(w.mapping_id)) woOf.set(w.mapping_id, []); woOf.get(w.mapping_id).push(w); });
   const detail = new Map();
@@ -70,7 +72,7 @@ const buildProducts = (products, reports, wos) => {
   return [...groups.values()]
     .map((r) => {
       const list = [...r.wos.entries()].map(([wo_no, ranges]) => ({ wo_no, ranges: [...ranges] })).sort((a, b) => a.wo_no.localeCompare(b.wo_no));
-      return { ...r, wos: list, woText: list.map((w) => w.wo_no).join(', ') };
+      return { ...r, wos: list, woText: list.length ? list.map((w) => w.wo_no).join(', ') : woError ? WO_UNREAD : '' };
     })
     .sort((a, b) => (b.day || '').localeCompare(a.day || '') || String(b.start).localeCompare(String(a.start)) || a.product_code.localeCompare(b.product_code))
     .map((r, i) => ({ ...r, no: i + 1 }));
@@ -83,8 +85,10 @@ const condText = (f) => {
   if (f.mat) t.push(`Material No. ${f.mat}`);
   if (f.rmm_line_name) t.push(`Line ${f.rmm_line_name}`);
   if (f.from) t.push(!f.single && f.to ? `วันที่ ${fmtDay(f.from)} - ${fmtDay(f.to)}` : `วันที่ ${fmtDay(f.from)}`);
+  else if (!f.single && f.to) t.push(`วันที่ ถึง ${fmtDay(f.to)}`);
   return t.join(' · ');
 };
+const EMPTY = { reports: null, products: [], wos: [], productsError: '', woError: '', openDocs: 0, loading: false, error: '', capped: false, cond: '' };
 
 /**
  * แท็บ "รายงานการใช้บรรจุภัณฑ์": ค้นจากช่องค้นหาด้านบนของหน้า (Batch / Lot บรรจุภัณฑ์ หลายตัวได้ · รหัสวัตถุดิบ (Mat) = Material No. · ไลน์ · วันที่ — ไม่ใส่วันที่ก็ได้) → ทุกเอกสารรายงานการใช้บรรจุภัณฑ์ (F3QCSM21) ที่มีข้อมูลนี้
@@ -93,7 +97,8 @@ const condText = (f) => {
 const PkgUsageView = forwardRef(({ form }, ref) => {
   const formRef = useRef(form);
   formRef.current = form;
-  const [state, setState] = useState({ reports: null, products: [], loading: false, error: '', capped: false, cond: '' });
+  const reqId = useRef(0);                            // the newest search: the answer of an older one is dropped
+  const [state, setState] = useState(EMPTY);
   const [doc, setDoc] = useState(null);
   const [view, setView] = useState('docs');
   const [busy, setBusy] = useState('');
@@ -103,7 +108,8 @@ const PkgUsageView = forwardRef(({ form }, ref) => {
     const f = formRef.current;
     const codes = traceCodes(f);
     const material = String(f.mat || '').trim();
-    if (!codes.length && !material) { setState({ reports: null, products: [], loading: false, error: 'กรุณาใส่ Batch / Lot บรรจุภัณฑ์ หรือรหัสวัตถุดิบ (Mat) อย่างน้อย 1 อย่าง', capped: false, cond: '' }); return; }
+    const id = ++reqId.current;
+    if (!codes.length && !material) { setState({ ...EMPTY, error: 'กรุณาใส่ Batch / Lot บรรจุภัณฑ์ หรือรหัสวัตถุดิบ (Mat) อย่างน้อย 1 อย่าง' }); return; }
     setState((s) => ({ ...s, loading: true, error: '' }));
     try {
       const res = await axios.get(`${API_URL}/api/traceback/pkg-usage`, {
@@ -112,15 +118,21 @@ const PkgUsageView = forwardRef(({ form }, ref) => {
           date_from: f.from || undefined, date_to: (f.single ? f.from : f.to) || undefined,
         },
       });
+      if (id !== reqId.current) return;
       if (!res.data?.success) throw new Error(res.data?.error || 'ค้นหาไม่สำเร็จ');
-      setState({ reports: res.data.data.reports || [], products: res.data.data.products || [], wos: res.data.data.wos || [], productsError: res.data.data.errors?.products || '', loading: false, error: '', capped: !!res.data.data.capped, cond: condText(f) });
+      const d = res.data.data;
+      setState({
+        ...EMPTY, reports: d.reports || [], products: d.products || [], wos: d.wos || [], productsError: d.errors?.products || '', woError: d.errors?.wo || '',
+        openDocs: d.open_docs || 0, capped: !!d.capped, cond: condText(f),
+      });
       setView('docs');
     } catch (e) {
+      if (id !== reqId.current) return;
       console.error('pkg-usage error:', e);
-      setState({ reports: null, products: [], loading: false, error: e.response?.data?.error || e.message || 'ค้นหาไม่สำเร็จ', capped: false, cond: '' });
+      setState({ ...EMPTY, error: e.response?.data?.error || e.message || 'ค้นหาไม่สำเร็จ' });
     }
   }, []);
-  useImperativeHandle(ref, () => ({ search, reset: () => { setState({ reports: null, products: [], loading: false, error: '', capped: false, cond: '' }); setDoc(null); } }), [search]);
+  useImperativeHandle(ref, () => ({ search, reset: () => { reqId.current += 1; setState(EMPTY); setDoc(null); } }), [search]);
 
   const rows = useMemo(() => (state.reports || []).map((p, i) => {
     const hits = (p.matches || []).map((m) => `${m.material_no || '-'} / ${m.batch_no || '-'}`);
@@ -129,7 +141,7 @@ const PkgUsageView = forwardRef(({ form }, ref) => {
       hits: hits.length > SHOW_HITS ? [...hits.slice(0, SHOW_HITS), `… +${hits.length - SHOW_HITS}`] : hits,
     };
   }), [state.reports]);
-  const products = useMemo(() => buildProducts(state.products, rows, state.wos), [state.products, rows, state.wos]);
+  const products = useMemo(() => buildProducts(state.products, rows, state.wos, state.woError), [state.products, rows, state.wos, state.woError]);
   const model = useMemo(() => ({ rows: [], docs: [], reports: rows, products, settings: {}, cond: state.cond }), [rows, products, state.cond]);
 
   const run = async (key, fn) => {
@@ -137,7 +149,7 @@ const PkgUsageView = forwardRef(({ form }, ref) => {
     try { await fn(); } catch (e) { console.error('export error:', e); alert(`ส่งออกไม่สำเร็จ: ${e.message}`); } finally { setBusy(''); }
   };
   const cell = (c, r) => {
-    if (c.key === 'wo') return r.wos?.length ? <button type="button" style={linkBtn} onClick={() => setWoRow(r)} title="ดูเคมี / ส่วนผสมของ WO">{r.woText}</button> : '—';
+    if (c.key === 'wo') return r.wos?.length ? <button type="button" style={linkBtn} onClick={() => setWoRow(r)} title="ดูเคมี / ส่วนผสมของ WO">{r.woText}</button> : c.value(r);
     if (c.key === 'hits') return <div>{r.hits.map((h, i) => <div key={i} style={{ fontSize: 12 }}>{h}</div>)}</div>;
     if (c.key === 'report_id') return <button type="button" style={linkBtn} onClick={() => setDoc(rows.find((x) => x.report_id === r.report_id) || null)} title="เปิดเอกสารอ้างอิง">{r.report_id}</button>;
     if (c.key === 'no' && r.hits === undefined) return r.no;
@@ -168,13 +180,19 @@ const PkgUsageView = forwardRef(({ form }, ref) => {
             <>
               <div style={{ fontSize: 12, color: T.text2, marginBottom: 6 }}>FORWARD: ผลิตภัณฑ์ที่บรรจุเสร็จในช่วงที่ใช้บรรจุภัณฑ์นี้ บน Line เดียวกัน — กดเลขที่เอกสารเพื่อดูเอกสารรายงานการใช้บรรจุภัณฑ์ที่เป็นที่มาของข้อมูล</div>
               {state.productsError && <div style={{ padding: '4px 2px', color: T.bad, fontSize: 12.5 }}>{`โหลดรายการผลิตภัณฑ์ไม่สำเร็จ: ${state.productsError}`}</div>}
+              {state.woError && <div style={{ padding: '4px 2px', color: T.bad, fontSize: 12.5 }}>{`อ่าน WO ส่วนผสม / เคมี ไม่สำเร็จ: ${state.woError}`}</div>}
               {products.length
                 ? <DataTable cols={PRODUCT_COLUMNS} rows={products} rowKey={(r) => r.no} cell={cell} maxHeight={620} />
                 : <div style={box}>ไม่พบผลิตภัณฑ์ที่บรรจุเสร็จในช่วงที่ใช้บรรจุภัณฑ์นี้</div>}
             </>
           )}
         </>
-      ) : <div style={box}>ไม่พบเอกสารที่มีข้อมูลนี้</div>)}
+      ) : (
+        <div style={box}>
+          <div>ไม่พบเอกสารที่มีข้อมูลนี้</div>
+          {state.openDocs > 0 && <div style={{ marginTop: 4, color: T.orange }}>{`มีข้อมูลนี้ในเอกสารที่ยังกำลังดำเนินการ ${state.openDocs} ฉบับ — จะแสดงที่นี่เมื่อเอกสารเสร็จสิ้น`}</div>}
+        </div>
+      ))}
 
       <PkgDocDialog doc={doc} model={model} onClose={() => setDoc(null)} />
       <WoDetailDialog wos={woRow?.wos} title={woRow ? `${woRow.product_code} ${woRow.mat || ''}` : ''} onClose={() => setWoRow(null)} />

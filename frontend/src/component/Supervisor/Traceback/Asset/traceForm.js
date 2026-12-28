@@ -8,13 +8,12 @@ export const PACK_STATUS_OPTIONS = [
   { value: 'unpacked', label: 'ยังไม่บรรจุเสร็จ (อยู่ระหว่างกระบวนการ)' },
 ];
 
+// the order of the table "รายงาน Batch" (batchReportCore.js sortGroups): only what that table shows can be chosen; it applies at once, without a new search
 export const BACK_SORT_OPTIONS = [
+  { value: 'search', label: 'ตามลำดับ Batch ที่ค้นหา' },
   { value: 'pack_date_desc', label: 'วันบรรจุ ล่าสุด → เก่าสุด' },
   { value: 'pack_date_asc', label: 'วันบรรจุ เก่าสุด → ล่าสุด' },
-  { value: 'severe_desc', label: 'ดีเลย์รุนแรง มาก → น้อย' },
-  { value: 'delay_desc', label: 'ดีเลย์สูงสุด มาก → น้อย' },
   { value: 'weight_desc', label: 'น้ำหนักรวม มาก → น้อย' },
-  { value: 'material_desc', label: 'จำนวนวัตถุดิบ มาก → น้อย' },
   { value: 'doc_no_asc', label: 'เลขเอกสาร (doc_no) ก → ฮ' },
   { value: 'doc_no_desc', label: 'เลขเอกสาร (doc_no) ฮ → ก' },
   { value: 'code_asc', label: 'Code ก → ฮ' },
@@ -37,7 +36,7 @@ export const FWD_SORT_OPTIONS = [
   { value: 'code_asc', label: 'Code ก → ฮ' },
 ];
 
-export const defaultSort = (mode) => (mode === 'forward' ? 'day_desc' : 'pack_date_desc');
+export const defaultSort = (mode) => (mode === 'forward' ? 'day_desc' : 'search');
 // backward lists the finished productions; forward follows a code into every lot, packed or not
 export const defaultStatus = (mode) => (mode === 'forward' ? 'all' : 'packed');
 
@@ -49,9 +48,29 @@ export const makeForm = (mode, init = {}) => ({
   ...init,
 });
 
-/** the codes to trace: the pasted list (many) or the one code */
-export const splitCodes = (text) => [...new Set(String(text || '').split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean))].slice(0, 50);
+/** the codes to trace: the pasted list (many) or the one code — at most MAX_CODES in one search (the endpoints take the same number) */
+export const MAX_CODES = 50;
+const allCodes = (text) => [...new Set(String(text || '').split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean))];
+export const splitCodes = (text) => allCodes(text).slice(0, MAX_CODES);
 export const traceCodes = (f) => splitCodes(f.trace);
+/** the codes past the limit: they are not searched, so the form has to say it */
+export const droppedCodes = (text) => allCodes(text).slice(MAX_CODES);
+export const removeCode = (text, code) => allCodes(text).filter(x => x !== code).join(' ');
+
+// The three tabs share the form, but only "รายงาน Batch" uses all of it. A condition that is filled in and that the open tab does not use is named on the
+// screen, so nobody reads the result as if it were filtered by it (the packaging tab: Batch / Mat / line / date · the chemical tab: Batch only)
+const CONDITION_LABELS = [
+  ['doc_no', 'เลขเอกสาร (doc_no)'], ['code', 'Code สินค้า'], ['mat', 'รหัสวัตถุดิบ (Mat)'], ['mat_name', 'ชื่อวัตถุดิบ'], ['rmm_line_name', 'ไลน์ผลิต'],
+  ['supplier', 'ผู้ขาย / ซัพพลายเออร์'], ['pack_status', 'สถานะวัตถุดิบที่แสดง'], ['date', 'วันที่บรรจุ'], ['sort', 'เรียงลำดับผลลัพธ์'],
+];
+const TAB_USES = { pkgusage: ['mat', 'rmm_line_name', 'date'], ingusage: [] };
+export const unusedConditions = (form, tab) => {
+  const uses = TAB_USES[tab];
+  if (!uses) return [];
+  const clean = makeForm('backward');
+  const filled = (k) => (k === 'date' ? !!(form.from || (!form.single && form.to)) : !!form[k] && form[k] !== clean[k]);
+  return CONDITION_LABELS.filter(([k]) => !uses.includes(k) && filled(k)).map(([, label]) => label);
+};
 
 /** the filters of GET /api/traceback/search from the form */
 export const backwardFilters = (f) => ({
