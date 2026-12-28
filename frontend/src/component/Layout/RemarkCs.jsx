@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
+import { COLD_PAIRS } from "./coldTimes";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -11,6 +12,7 @@ const API_URL = import.meta.env.VITE_API_URL;
  *
  * The same answer carries the Stuff Chunk times of the trolley (เวลายัด / เวลาอบ / เวลาเริ่มกด, typed in the form "ใส่รถเข็น" of /prep/Sheet):
  * every slip line prints them under the Remark CS when there are any (backend lib/stuffChunk.js).
+ * It also carries the big cold room times typed in that form (cold, by mapping_id only): the two Check Out slips print them (./coldTimes.js).
  *
  * The lines of a slip ask together (one GET /api/prep/remark-cs for everything asked in the same moment) and the answers are kept
  * for a minute, so a slip that renders again does not ask again.
@@ -50,7 +52,7 @@ const fetchChunk = async (keys) => {
     const d = res.data?.data || {};
     const at = Date.now();
     const st = d.stuff || {};
-    mapping.forEach((id) => cache.set(`m:${id}`, { text: d.mapping?.[id] || "", hu: d.mappingHu?.[id] ?? null, stuff: st.mapping?.[id] || null, at }));
+    mapping.forEach((id) => cache.set(`m:${id}`, { text: d.mapping?.[id] || "", hu: d.mappingHu?.[id] ?? null, stuff: st.mapping?.[id] || null, cold: st.cold?.[id] || null, at }));
     hus.forEach((h) => cache.set(`h:${h}`, { text: d.hu?.[h] || "", stuff: st.hu?.[h] || null, at }));
     pairs.forEach((p) => cache.set(`b:${p}`, { text: d.matBatch?.[p] || "", stuff: st.matBatch?.[p] || null, at }));
   } catch (err) {
@@ -109,16 +111,16 @@ const rangeText = (start, end) => {
   if (s && e) return s.date === e.date ? `${s.date} ${s.time} - ${e.time}` : `${s.date} ${s.time} - ${e.date} ${e.time}`;
   return s ? `${s.date} ${s.time} - ?` : `? - ${e.date} ${e.time}`;
 };
+const linesOf = (pairs, times) => (!times ? [] : pairs
+  .map(({ key, label }) => ({ label, text: rangeText(times[`${key}_start`] ?? times[`${key}Start`], times[`${key}_end`] ?? times[`${key}End`]) }))
+  .filter((l) => l.text));
 /**
  * the lines to print of Stuff Chunk times: [{ label, text }] (only the pairs that have a time)
  *   times = { stuff_start, stuff_end, bake_start, ... } (from the server) or { stuffStart, stuffEnd, ... } (the form)
  */
-export const stuffChunkLines = (times) => {
-  if (!times) return [];
-  return STUFF_CHUNK_PAIRS
-    .map(({ key, label }) => ({ label, text: rangeText(times[`${key}_start`] ?? times[`${key}Start`], times[`${key}_end`] ?? times[`${key}End`]) }))
-    .filter((l) => l.text);
-};
+export const stuffChunkLines = (times) => linesOf(STUFF_CHUNK_PAIRS, times);
+/** the same for the big cold room times typed in the form (the confirm page of "ใส่รถเข็น") */
+export const coldTimesLines = (times) => linesOf(COLD_PAIRS, times);
 
 /** the Stuff Chunk times of these sources from what is loaded (the first source that has them) or null */
 export const stuffChunkOf = (sources) => {
@@ -144,6 +146,12 @@ const useRemarkCsLoad = (sources) => {
 
 /** the Stuff Chunk lines of these sources ([] while loading / when none) — for a slip that shows them in its own rows */
 export const useStuffChunk = (sources) => stuffChunkLines(stuffChunkOf(useRemarkCsLoad(sources)));
+
+/** the big cold room times typed for this trolley (null while loading / when none): only its own mapping, never those of another trolley with the same HU / batch */
+export const useTypedColdTimes = (mappingId) => {
+  useRemarkCsLoad([{ mappingId }]);
+  return cache.get(`m:${intId(mappingId)}`)?.cold || null;
+};
 
 /** the Stuff Chunk times as lines "เวลายัด: …" (nothing when there are none) */
 export const StuffChunkLines = ({ sources, mappingId, hu, mat, batch, style, className }) => {

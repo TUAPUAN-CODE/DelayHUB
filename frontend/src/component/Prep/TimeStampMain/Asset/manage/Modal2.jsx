@@ -30,6 +30,7 @@ import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import dayjs from "dayjs";
 import { STUFF_CHUNK_PAIRS } from "../../../../Layout/RemarkCs";
+import { COLD_PAIRS, EMPTY_COLD, coldTimesError } from "../../../../Layout/coldTimes";
 import UnlockDialog, { hasUnlock } from "../../../../Sheet/Asset/UnlockDialog";
 
 axios.defaults.withCredentials = true;
@@ -65,10 +66,14 @@ const convertToLocalTime = (dateTimeStr) => {
 
 // Stuff Chunk: เวลายัด / เวลาอบ / เวลาเริ่มกด (Start–End, ไม่บังคับ) — ซ่อนไว้จนกดปุ่ม Stuff Chunk · แสดงในทุกสลีป (Layout/RemarkCs.jsx)
 const STUFF_PAIRS = STUFF_CHUNK_PAIRS;
-// เข้าห้องเย็นใหญ่ ครั้งที่ 1 / 2 (Start = เข้า, End = ออก, ไม่บังคับ) — ช่องล็อกไว้ ต้องกด "แก้ไขเวลา" แล้วใส่รหัสผ่านเดียวกับเมนู "แก้ไขข้อมูล" · ไปแทนเวลาเข้าห้องเย็นใหญ่ในทุกสลีป (backend/lib/coldRoomTimes.js)
-const COLD_PAIRS = [{ key: "cold1", label: "เข้าห้องเย็นใหญ่ครั้งที่ 1" }, { key: "cold2", label: "เข้าห้องเย็นใหญ่ครั้งที่ 2" }];
-const EMPTY_COLD = { cold1Start: "", cold1End: "", cold2Start: "", cold2End: "" };
+// COLD_PAIRS: เข้าห้องเย็นใหญ่ ครั้งที่ 1 / 2 (Start = เข้า, End = ออก, ไม่บังคับ) — ช่องล็อกไว้ ต้องกด "แก้ไขเวลา" แล้วใส่รหัสผ่านเดียวกับเมนู "แก้ไขข้อมูล" · แสดงบนสลีปที่มีเวลาเข้าห้องเย็นใหญ่ ไม่ใช้คำนวณ Delay
 const EMPTY_STUFF = { stuffStart: "", stuffEnd: "", bakeStart: "", bakeEnd: "", pressStart: "", pressEnd: "" };
+// แถว Start / End: จอมือถือวางซ้อนกัน จอใหญ่วางข้างกันด้วยตัวอักษรเล็กลง — ให้เห็นวันที่และเวลาครบทั้งช่อง (เดิมเลขนาทีถูกตัด)
+const RANGE_ROW_SX = { display: "flex", flexDirection: { xs: "column", sm: "row" }, gap: 1 };
+const RANGE_SLOT_PROPS = {
+  textField: { fullWidth: true, size: "small", sx: { "& .MuiPickersInputBase-root": { fontSize: { sm: 14 } } } },
+  actionBar: { actions: ["clear", "accept"] },
+};
 
 const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id }) => {
   const [oldBatchAfter, setOldBatchAfter] = useState([]);
@@ -309,8 +314,8 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
       setSummaryWithdrawDate(null);
       setMat2x(null);
       setStuff(EMPTY_STUFF);
-    setCold(EMPTY_COLD);
       setCold(EMPTY_COLD);
+      setColdUnlocked(hasUnlock());
       setShowStuff(false);
       if (![2, 3].includes(rmTypeId)) {
         setPreparedTime(convertToThaiTime(new Date().toISOString()));
@@ -367,6 +372,7 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
     setRemarkCs("");
     setRemarkCsOrig("");
     setStuff(EMPTY_STUFF);
+    setCold(EMPTY_COLD);
     setShowStuff(false);
   };
 
@@ -375,7 +381,7 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
     return new Date(selectedTime) > new Date();
   };
 
-  // ค่าที่กรอกใน Stuff Chunk: เวลา End ต้องไม่ก่อน Start และไม่ใช่เวลาอนาคต (คืนข้อความ error หรือ "")
+  // ค่าที่กรอกใน Stuff Chunk + เวลาเข้าห้องเย็นใหญ่: เวลา End ต้องไม่ก่อน Start และไม่ใช่เวลาอนาคต (คืนข้อความ error หรือ "")
   const validateStuff = () => {
     for (const { key, label } of STUFF_PAIRS) {
       const s = stuff[`${key}Start`];
@@ -383,15 +389,7 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
       if ((s && isFutureTime(s)) || (e && isFutureTime(e))) return `ไม่สามารถเลือกเวลาอนาคตเป็น${label}ได้`;
       if (s && e && dayjs(e).isBefore(dayjs(s))) return `${label}: เวลา End ต้องไม่น้อยกว่าเวลา Start`;
     }
-    for (const { key, label } of COLD_PAIRS) {
-      const s = cold[`${key}Start`];
-      const e = cold[`${key}End`];
-      if ((s && !e) || (!s && e)) return `${label}: ต้องกรอกทั้ง Start และ End`;
-      if ((s && isFutureTime(s)) || (e && isFutureTime(e))) return `ไม่สามารถเลือกเวลาอนาคตเป็น${label}ได้`;
-      if (s && e && dayjs(e).isBefore(dayjs(s))) return `${label}: เวลา End ต้องไม่น้อยกว่าเวลา Start`;
-    }
-    if (cold.cold1End && cold.cold2Start && dayjs(cold.cold2Start).isBefore(dayjs(cold.cold1End))) return "เข้าห้องเย็นใหญ่ครั้งที่ 2: เวลา Start ต้องไม่ก่อนเวลา End ของครั้งที่ 1";
-    return "";
+    return coldTimesError(cold);
   };
 
   const handleColdChange = (field, newValue) => {
@@ -721,7 +719,7 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
                 {STUFF_PAIRS.map(({ key, label }) => (
                   <Box key={key} sx={{ marginBottom: "12px" }}>
                     <Typography sx={{ fontSize: "14px", fontWeight: 500, color: "#333", marginBottom: "6px" }}>{label}</Typography>
-                    <Box sx={{ display: "flex", gap: 1 }}>
+                    <Box sx={RANGE_ROW_SX}>
                       {["Start", "End"].map((part) => {
                         const field = `${key}${part}`;
                         return (
@@ -733,7 +731,7 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
                             maxDateTime={dayjs()}
                             ampm={false}
                             timeSteps={{ minutes: 1 }}
-                            slotProps={{ textField: { fullWidth: true, size: "small" }, actionBar: { actions: ["clear", "accept"] } }}
+                            slotProps={RANGE_SLOT_PROPS}
                           />
                         );
                       })}
@@ -754,7 +752,7 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
                   {COLD_PAIRS.map(({ key, label }) => (
                     <Box key={key} sx={{ marginBottom: "12px" }}>
                       <Typography sx={{ fontSize: "14px", fontWeight: 500, color: "#333", marginBottom: "6px" }}>{label}</Typography>
-                      <Box sx={{ display: "flex", gap: 1 }}>
+                      <Box sx={RANGE_ROW_SX}>
                         {["Start", "End"].map((part) => {
                           const field = `${key}${part}`;
                           return (
@@ -767,7 +765,7 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
                               maxDateTime={dayjs()}
                               ampm={false}
                               timeSteps={{ minutes: 1 }}
-                              slotProps={{ textField: { fullWidth: true, size: "small" }, actionBar: { actions: ["clear", "accept"] } }}
+                              slotProps={RANGE_SLOT_PROPS}
                             />
                           );
                         })}
