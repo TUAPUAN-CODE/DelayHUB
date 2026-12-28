@@ -5,19 +5,24 @@ const { verifyToken } = require("./auth");
 
 const NOW_TOLERANCE_MS = 15 * 60000;
 
-/** the 403 body when the request has no usable Setting permit (null = it has one). error = what the user is told */
-const unlockDenied = (req, error) => {
+const SETTING_PERMIT = { header: "x-setting-unlock", typ: "setting", code: "SETTING_UNLOCK_REQUIRED" };
+
+/**
+ * the 403 body when the request has no usable permit (null = it has one). error = what the user is told
+ * permit = the password it must come from (scope of POST /api/sheet/setting-unlock); default: the Setting one
+ */
+const unlockDenied = (req, error, permit = SETTING_PERMIT) => {
   let reason = "admin_or_password";
-  const token = req.headers["x-setting-unlock"];
+  const token = req.headers[permit.header];
   if (typeof token === "string") {
     const v = verifyToken(token);
     if (!v.ok) reason = v.reason === "expired" ? "unlock_expired" : "unlock_invalid";
-    else if (v.payload.typ !== "setting") reason = "unlock_invalid";
+    else if (v.payload.typ !== permit.typ) reason = "unlock_invalid";
     // req.user is missing for a caller without a login token (AUTH_MODE warn / off): the permit alone counts
     else if (req.user && Number(v.payload.user_id) !== Number(req.user.user_id)) reason = "unlock_other_user";
     else return null;
   }
-  return { success: false, code: "SETTING_UNLOCK_REQUIRED", reason, error, message: error };
+  return { success: false, code: permit.code, reason, error, message: error };
 };
 
 /** null = allowed, else the body of the 403. stamp = { text, ms } of parseStamp */

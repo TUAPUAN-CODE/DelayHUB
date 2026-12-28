@@ -54,7 +54,8 @@ app.use(express.json());
 app.use((req, res, next) => { req.user = { user_id: 5, username: "tester", wp_id: 1, roles: [1] }; next(); });
 app.use("/api", require("../routes/PreparationRoutes")(io));
 
-const PERMIT = { "x-setting-unlock": signToken({ typ: "setting", sub: "5", user_id: 5 }, 600) };
+const token = (typ, user_id = 5) => signToken({ typ, sub: String(user_id), user_id }, 600);
+const PERMIT = { "x-cold-time-unlock": token("cold_time") }; // จากรหัส COLD_TIME_PASSWORD
 const BODY = {
   license_plate: "1009", rmfpID: 11, batchAfterArray: [{ batch_before: "A", batch_after: "B" }], ntray: 3, recorder: "ผู้ทดสอบ", weightTotal: 15, Dest: "รอCheckin", Process: 2,
   cookedDateTimeNew: "2026-12-24 13:28", preparedDateTimeNew: "2026-12-24 13:28", mat: "2XA10MTN", stuffChunk: null, coldTimes: null,
@@ -127,4 +128,15 @@ test("กรอกเวลาห้องเย็นใหญ่โดยไ�
   assert.deepEqual([ran.length, tx], [0, "ไม่ได้เริ่ม"]);
   assert.equal((await save({ coldTimes: { ...COLD, cold1End: "" } }, PERMIT)).status, 400);
   assert.deepEqual([ran.length, tx], [0, "ไม่ได้เริ่ม"]);
+});
+
+test("ใบอนุญาตจากรหัส Setting (เมนูแก้ไขข้อมูล) หรือของคนอื่น: กรอกเวลาห้องเย็นใหญ่ไม่ได้", async () => {
+  for (const [headers, reason] of [
+    [{ "x-setting-unlock": token("setting") }, "admin_or_password"],
+    [{ "x-cold-time-unlock": token("setting") }, "unlock_invalid"],
+    [{ "x-cold-time-unlock": token("cold_time", 6) }, "unlock_other_user"],
+  ]) {
+    const r = await save({ coldTimes: COLD }, headers); // eslint-disable-line no-await-in-loop
+    assert.deepEqual([r.status, r.json.code, r.json.reason, ran.length], [403, "COLD_TIME_UNLOCK_REQUIRED", reason, 0]);
+  }
 });

@@ -3,7 +3,9 @@
 // "เข้าห้องเย็นใหญ่ / ออกห้องเย็นใหญ่" (the two Check Out slips; frontend Layout/coldTimes.js).
 // NEVER write them to History.cs_come_cold_date / cs_out_cold_date: those columns are the real entries recorded by the system, and the Delay (DBS2–DBS4), the
 // colours of the table, the LINE alerts and the report F3PFPF67 are worked out from them. A typed time there counts as a stay of the trolley and gives a false Delay.
-// The fields are locked in the form: typing them needs the Setting password (the one of "แก้ไขข้อมูล"), checked here too (permit header x-setting-unlock).
+// The fields are locked in the form: typing them needs their OWN password (COLD_TIME_PASSWORD in the backend .env), used at this one place only:
+// POST /api/sheet/setting-unlock with scope "cold_time" gives the permit, sent in the header x-cold-time-unlock and checked here too.
+// That permit opens nothing else, and the Setting permit ("แก้ไขข้อมูล") does not open these fields.
 const { toStamp } = require("./stuffChunk");
 const { unlockDenied } = require("./exitTimeLock");
 
@@ -39,7 +41,8 @@ const parseColdTimes = (body, now = Date.now()) => {
   return { value, error: null };
 };
 
-/** null = allowed, else the body of the 403 (no usable Setting permit) */
-const coldTimesLock = (req) => unlockDenied(req, "ต้องใส่รหัสผ่านก่อนจึงจะกรอกเวลาเข้าห้องเย็นใหญ่ได้");
+const COLD_TIME_PERMIT = { header: "x-cold-time-unlock", typ: "cold_time", code: "COLD_TIME_UNLOCK_REQUIRED" };
+/** null = allowed, else the body of the 403 (no usable permit of COLD_TIME_PASSWORD) */
+const coldTimesLock = (req) => unlockDenied(req, "ต้องใส่รหัสผ่านก่อนจึงจะกรอกเวลาเข้าห้องเย็นใหญ่ได้", COLD_TIME_PERMIT);
 
 module.exports = { parseColdTimes, coldTimesLock };

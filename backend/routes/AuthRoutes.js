@@ -89,7 +89,13 @@ const sameSecret = (given, expected) => {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
 
-const attempts = new Map(); // user_id -> { n, first }
+// scope ที่หน้าเว็บส่งมา (= typ ของใบอนุญาตที่ได้) → ชื่อรหัสใน .env · รหัสและใบอนุญาตของจุดหนึ่งใช้กับอีกจุดไม่ได้
+const UNLOCK_SCOPES = new Map([
+  ["setting", "SHEET_GLOBAL_SETTING_PASSWORD"], // หน้า Setting / แก้ไขข้อมูล / เวลาออกห้องเย็น (ไม่ส่ง scope = อันนี้)
+  ["cold_time", "COLD_TIME_PASSWORD"], // ปุ่ม "แก้ไขเวลา" ของเวลาเข้าห้องเย็นใหญ่ในฟอร์มใส่รถเข็น จุดเดียว (lib/coldRoomTimes.js)
+]);
+
+const attempts = new Map(); // "scope:user_id" -> { n, first }
 const MAX_BAD = 10;
 const WINDOW_MS = 15 * 60 * 1000;
 
@@ -98,25 +104,30 @@ router.post("/sheet/setting-unlock", (req, res) => {
     const userId = req.user ? req.user.user_id : parseInt(req.body && req.body.user_id, 10); // โหมด warn: เครื่องที่ยังไม่มี token ใช้ user_id จาก body
     if (userId === undefined || Number.isNaN(userId)) return res.status(400).json({ success: false, error: "ไม่พบผู้ใช้" });
 
+    const scope = (req.body && req.body.scope) || "setting";
+    const envName = UNLOCK_SCOPES.get(scope);
+    if (!envName) return res.status(400).json({ success: false, error: "ข้อมูลไม่ถูกต้อง" });
+
     const now = Date.now();
-    const rec = attempts.get(userId);
+    const key = `${scope}:${userId}`;
+    const rec = attempts.get(key);
     if (rec && now - rec.first < WINDOW_MS && rec.n >= MAX_BAD) {
       return res.status(429).json({ success: false, error: "ใส่รหัสผิดหลายครั้ง กรุณารอ 15 นาที", code: "TOO_MANY_ATTEMPTS" });
     }
 
-    const expected = process.env.SHEET_GLOBAL_SETTING_PASSWORD;
-    if (!expected) return res.status(503).json({ success: false, error: "ยังไม่ได้ตั้งรหัส SHEET_GLOBAL_SETTING_PASSWORD ใน .env ของ backend" });
+    const expected = String(process.env[envName] || "").trim();
+    if (!expected) return res.status(503).json({ success: false, error: `ยังไม่ได้ตั้งรหัส ${envName} ใน .env ของ backend` });
     const given = String((req.body && req.body.password) || "").trim();
     if (!sameSecret(given, expected)) {
       const fresh = rec && now - rec.first < WINDOW_MS ? rec : { n: 0, first: now };
       fresh.n += 1;
-      attempts.set(userId, fresh);
-      logger.warn("setting_unlock_failed", { id: req.id, user_id: userId, attempts: fresh.n, ip: req.ip });
+      attempts.set(key, fresh);
+      logger.warn("setting_unlock_failed", { id: req.id, scope, user_id: userId, attempts: fresh.n, ip: req.ip });
       return res.status(401).json({ success: false, error: "รหัสไม่ถูกต้อง" });
     }
 
-    attempts.delete(userId);
-    const unlock = signToken({ typ: "setting", sub: String(userId), user_id: userId }, UNLOCK_TTL_SECONDS);
+    attempts.delete(key);
+    const unlock = signToken({ typ: scope, sub: String(userId), user_id: userId }, UNLOCK_TTL_SECONDS);
     res.json({ success: true, unlock, expires_in: UNLOCK_TTL_SECONDS });
   } catch (err) {
     console.error("❌ [Route /sheet/setting-unlock] Error:", err);

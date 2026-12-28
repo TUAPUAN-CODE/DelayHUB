@@ -3270,7 +3270,7 @@ router.post("/prep/manage/saveTrolleyV2", async (req, res) => {
       depositDate,
       summaryWithdrawDate,
       mat2x,   // ⬅️ เพิ่มบรรทัดนี้ — ค่าที่ user เลือกจาก dropdown ใน Modal2
-      coldTimes, // { cold1Start, cold1End, cold2Start, cold2End } — เข้าห้องเย็นใหญ่ ครั้งที่ 1 / 2 ใน Modal2 (ไม่บังคับ, ต้องมีใบอนุญาตรหัส Setting)
+      coldTimes, // { cold1Start, cold1End, cold2Start, cold2End } — เข้าห้องเย็นใหญ่ ครั้งที่ 1 / 2 ใน Modal2 (ไม่บังคับ, ต้องมีใบอนุญาตจากรหัส COLD_TIME_PASSWORD)
       stuffChunk, // { stuffStart, stuffEnd, bakeStart, bakeEnd, pressStart, pressEnd } — ปุ่ม Stuff Chunk ใน Modal2 (ไม่บังคับ)
     } = req.body;
 
@@ -3335,7 +3335,7 @@ router.post("/prep/manage/saveTrolleyV2", async (req, res) => {
         return res.status(400).json({ success: false, error: typedCold.error });
       }
       if (typedCold.value) {
-        const denied = coldTimesLock(req); // typing the big cold room time needs the Setting password (same permit as "แก้ไขข้อมูล")
+        const denied = coldTimesLock(req); // typing the big cold room time needs its own password (COLD_TIME_PASSWORD)
         if (denied) return res.status(403).json(denied);
       }
 
