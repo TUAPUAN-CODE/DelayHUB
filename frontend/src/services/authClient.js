@@ -12,12 +12,13 @@ import { clearUserLocalStorage } from "./localStorageUtil";
 const API_URL = import.meta.env.VITE_API_URL || "";
 export const TOKEN_KEY = "auth_token";
 export const UNLOCK_KEY = "sheetSettingUnlockToken"; // ใบอนุญาตปลดล็อกหน้า Setting (sessionStorage = เฉพาะแท็บนี้)
+export const COLD_TIME_UNLOCK_KEY = "coldTimeUnlockToken"; // ใบอนุญาตกรอกเวลาเข้าห้องเย็นใหญ่ในฟอร์ม "ใส่รถเข็น" จุดเดียว (รหัสแยกจากหน้า Setting)
 const PUBLIC_PAGES = ["/", "/login", "/signup", "/forgot-password", "/logout"];
 
 export const getToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } };
 export const setToken = (token) => { try { if (token) localStorage.setItem(TOKEN_KEY, token); else localStorage.removeItem(TOKEN_KEY); } catch (err) { console.error("[auth] token store error:", err.message); } };
-export const getUnlockToken = () => { try { return sessionStorage.getItem(UNLOCK_KEY); } catch { return null; } };
-export const setUnlockToken = (token) => { try { if (token) sessionStorage.setItem(UNLOCK_KEY, token); else sessionStorage.removeItem(UNLOCK_KEY); } catch (err) { console.error("[auth] unlock store error:", err.message); } };
+export const getUnlockToken = (key = UNLOCK_KEY) => { try { return sessionStorage.getItem(key); } catch { return null; } };
+export const setUnlockToken = (token, key = UNLOCK_KEY) => { try { if (token) sessionStorage.setItem(key, token); else sessionStorage.removeItem(key); } catch (err) { console.error("[auth] unlock store error:", err.message); } };
 
 /** วันหมดอายุ (ms) ของ token — อ่านจาก payload เพื่อดูเฉยๆ (การตรวจจริงทำที่ server) */
 export const tokenExpiresAt = (token) => {
@@ -65,8 +66,13 @@ const addHeaders = (headersLike, url, method) => {
   // unlocking, and that 403 threw the permit away — the next edit was refused although the page said "ปลดล็อกแล้ว")
   if (unlock && ((m === "PUT" && path.endsWith("/api/sheet/prefs")) || (m === "PATCH" && path.endsWith("/api/sheet/edit")) || (m === "GET" && path.endsWith("/api/sheet/edit-log"))
     || (m === "PUT" && /\/api\/traceback\/holds\/\d+\/release$/.test(path)) || (m === "PUT" && /\/api\/other\/edit\//.test(path)) || (m === "POST" && path.endsWith("/api/pack/pkg/details"))
-    || (m === "PUT" && path.endsWith("/api/coldstorage/outcoldstorage")) || (m === "POST" && path.endsWith("/api/prep/manage/saveTrolleyV2"))) && !headersLike.has("X-Setting-Unlock")) {
+    || (m === "PUT" && path.endsWith("/api/coldstorage/outcoldstorage"))) && !headersLike.has("X-Setting-Unlock")) {
     headersLike.set("X-Setting-Unlock", unlock);
+  }
+  // the big cold room times typed in the form "ใส่รถเข็น" have their own password and permit (backend lib/coldRoomTimes.js)
+  if (m === "POST" && path.endsWith("/api/prep/manage/saveTrolleyV2")) {
+    const coldUnlock = getUnlockToken(COLD_TIME_UNLOCK_KEY);
+    if (coldUnlock) headersLike.set("X-Cold-Time-Unlock", coldUnlock);
   }
 };
 
@@ -76,7 +82,9 @@ const addHeaders = (headersLike, url, method) => {
 const handleForbidden = (raw) => {
   let data = raw;
   if (typeof raw === "string") { try { data = JSON.parse(raw); } catch { data = null; } }
-  if (data && data.code === "SETTING_UNLOCK_REQUIRED" && String(data.reason || "").startsWith("unlock_")) {
+  if (!data || !String(data.reason || "").startsWith("unlock_")) return;
+  if (data.code === "COLD_TIME_UNLOCK_REQUIRED") setUnlockToken(null, COLD_TIME_UNLOCK_KEY); // the form reads it again when it opens
+  if (data.code === "SETTING_UNLOCK_REQUIRED") {
     setUnlockToken(null);
     try { window.dispatchEvent(new Event("setting-unlock-dropped")); } catch { /* old browser */ }
   }

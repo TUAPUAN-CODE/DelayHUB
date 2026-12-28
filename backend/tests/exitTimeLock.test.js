@@ -18,6 +18,7 @@ test("เปลี่ยนเวลาโดยไม่มีรหัส: ป
   assert.equal(exitTimeLock(req(), past).reason, "admin_or_password");
   assert.equal(exitTimeLock(req("abc"), past).reason, "unlock_invalid");
   assert.equal(exitTimeLock(req(permit(5, "user")), past).reason, "unlock_invalid");
+  assert.equal(exitTimeLock(req(permit(5, "cold_time")), past).reason, "unlock_invalid"); // รหัสของเวลาเข้าห้องเย็นใหญ่ ใช้ที่นี่ไม่ได้
   assert.equal(exitTimeLock(req(permit(5), { user_id: 6 }), past).reason, "unlock_other_user");
 });
 

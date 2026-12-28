@@ -2,6 +2,7 @@
 //   typ "user"    : ออกตอน login  (user_id, name, wp_id, roles[])
 //   typ "service" : ใช้โดย worker ภายใน (เช่น delayAlertWorker) เรียก API
 //   typ "setting" : ใบอนุญาตสั้นๆ หลังใส่รหัสรายวันของหน้า Setting (ผูกกับ user_id)
+//   typ "cold_time" : ใบอนุญาตกรอกเวลาเข้าห้องเย็นใหญ่ในฟอร์ม "ใส่รถเข็น" เท่านั้น (รหัสแยก COLD_TIME_PASSWORD, lib/coldRoomTimes.js)
 // ความลับ: AUTH_JWT_SECRET ใน .env (ควรตั้งเอง) — ถ้าไม่ได้ตั้งจะอนุมานจากค่า DB ใน .env เดียวกัน เพื่อให้ทุก worker / ทุกเครื่องที่ใช้ .env เดียวกันได้ค่าเดียวกัน
 const crypto = require("crypto");
 

@@ -66,7 +66,7 @@ const convertToLocalTime = (dateTimeStr) => {
 
 // Stuff Chunk: เวลายัด / เวลาอบ / เวลาเริ่มกด (Start–End, ไม่บังคับ) — ซ่อนไว้จนกดปุ่ม Stuff Chunk · แสดงในทุกสลีป (Layout/RemarkCs.jsx)
 const STUFF_PAIRS = STUFF_CHUNK_PAIRS;
-// COLD_PAIRS: เข้าห้องเย็นใหญ่ ครั้งที่ 1 / 2 (Start = เข้า, End = ออก, ไม่บังคับ) — ช่องล็อกไว้ ต้องกด "แก้ไขเวลา" แล้วใส่รหัสผ่านเดียวกับเมนู "แก้ไขข้อมูล" · แสดงบนสลีปที่มีเวลาเข้าห้องเย็นใหญ่ ไม่ใช้คำนวณ Delay
+// COLD_PAIRS: เข้าห้องเย็นใหญ่ ครั้งที่ 1 / 2 (Start = เข้า, End = ออก, ไม่บังคับ) — ช่องล็อกไว้ ต้องกด "แก้ไขเวลา" แล้วใส่รหัสของจุดนี้ (COLD_TIME_PASSWORD, แยกจากเมนู "แก้ไขข้อมูล") · แสดงบนสลีปที่มีเวลาเข้าห้องเย็นใหญ่ ไม่ใช้คำนวณ Delay
 const EMPTY_STUFF = { stuffStart: "", stuffEnd: "", bakeStart: "", bakeEnd: "", pressStart: "", pressEnd: "" };
 // แถว Start / End: จอมือถือวางซ้อนกัน จอใหญ่วางข้างกันด้วยตัวอักษรเล็กลง — ให้เห็นวันที่และเวลาครบทั้งช่อง (เดิมเลขนาทีถูกตัด)
 const RANGE_ROW_SX = { display: "flex", flexDirection: { xs: "column", sm: "row" }, gap: 1 };
@@ -117,7 +117,7 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
   const [loadingMat2x, setLoadingMat2x] = useState(false);  // ⬅️ เพิ่มบรรทัดนี้
   const [showStuff, setShowStuff] = useState(false);
   const [cold, setCold] = useState(EMPTY_COLD); // { cold1Start: "YYYY-MM-DDTHH:mm", ... }
-  const [coldUnlocked, setColdUnlocked] = useState(hasUnlock);
+  const [coldUnlocked, setColdUnlocked] = useState(() => hasUnlock("cold_time"));
   const [askColdPassword, setAskColdPassword] = useState(false);
   const [stuff, setStuff] = useState(EMPTY_STUFF); // { stuffStart: "YYYY-MM-DDTHH:mm", ... }
   // Remark CS: one note per HU of the plan (SAP_Receive.remark_cs), printed on every slip after the QC check. The current note of the HU is shown first
@@ -264,7 +264,7 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
       setStuff(backStuff);
       const backCold = { ...EMPTY_COLD, ...(data.input2.coldTimes || {}) };
       setCold(backCold);
-      setColdUnlocked(hasUnlock());
+      setColdUnlocked(hasUnlock("cold_time"));
       setShowStuff(Object.values(backStuff).some(Boolean) || Object.values(backCold).some(Boolean));
 
       if (data.input2.mixtime) {
@@ -315,7 +315,7 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
       setMat2x(null);
       setStuff(EMPTY_STUFF);
       setCold(EMPTY_COLD);
-      setColdUnlocked(hasUnlock());
+      setColdUnlocked(hasUnlock("cold_time"));
       setShowStuff(false);
       if (![2, 3].includes(rmTypeId)) {
         setPreparedTime(convertToThaiTime(new Date().toISOString()));
@@ -396,7 +396,7 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
     setCold((prev) => ({ ...prev, [field]: newValue && newValue.isValid() ? newValue.format("YYYY-MM-DDTHH:mm") : "" }));
   };
 
-  const askColdUnlock = () => { if (hasUnlock()) setColdUnlocked(true); else setAskColdPassword(true); };
+  const askColdUnlock = () => { if (hasUnlock("cold_time")) setColdUnlocked(true); else setAskColdPassword(true); };
 
   const handleStuffChange = (field, newValue) => {
     setStuff((prev) => ({ ...prev, [field]: newValue && newValue.isValid() ? newValue.format("YYYY-MM-DDTHH:mm") : "" }));
@@ -740,7 +740,7 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
                 ))}
               </LocalizationProvider>
 
-              {/* เข้าห้องเย็นใหญ่ ครั้งที่ 1 / 2 — ล็อกไว้จนกด "แก้ไขเวลา" + ใส่รหัสผ่าน (เหมือนเมนูแก้ไขข้อมูล) */}
+              {/* เข้าห้องเย็นใหญ่ ครั้งที่ 1 / 2 — ล็อกไว้จนกด "แก้ไขเวลา" + ใส่รหัสของจุดนี้ (scope "cold_time" แยกจากเมนูแก้ไขข้อมูล) */}
               <Box sx={{ borderTop: "1px dashed #cfd6e4", paddingTop: "10px", marginBottom: "12px" }}>
                 <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "6px" }}>
                   <Typography sx={{ fontSize: "13px", color: "#666" }}>เวลาเข้าห้องเย็นใหญ่ (ไม่บังคับ)</Typography>
@@ -778,6 +778,7 @@ const Modal2 = ({ open, onClose, onNext, data, CookedDateTime, dest, rm_type_id 
           )}
           <UnlockDialog
             open={askColdPassword}
+            scope="cold_time"
             title="ใส่รหัสผ่านเพื่อแก้ไขเวลาเข้าห้องเย็นใหญ่"
             onClose={() => setAskColdPassword(false)}
             onUnlocked={() => { setAskColdPassword(false); setColdUnlocked(true); }}
